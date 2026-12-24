@@ -346,7 +346,14 @@ public load-entry receives vault-dir as text, name as text, vault-key-hex as tex
     when entry.name equals "" then
         give ""
     end when
-    variable reading is read-bytes with path being entry.ciphertext-path
+    !!! The ciphertext path is recomputed from the entry's digest, exactly as
+    !!! store-entry wrote it, rather than trusted from the index.  A tampered
+    !!! index could otherwise point an entry at an arbitrary file; the AEAD would
+    !!! still refuse to decrypt it, but recomputing the path means djinn never
+    !!! even opens a file the vault did not write (least privilege, and no
+    !!! file-existence oracle against the wider filesystem).
+    variable ct-path is (entry-path with vault-dir being vault-dir, digest being entry.digest)
+    variable reading is read-bytes with path being ct-path
     when reading.is-error with nothing then
         give ""
     end when
