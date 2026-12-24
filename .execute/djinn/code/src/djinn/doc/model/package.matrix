@@ -1,0 +1,464 @@
+!!! djinn.doc.model — shapes, project canon, and the documentation manifest.
+!!!
+!!! The documentation site is generated output, so it carries a manifest:
+!!! the source digests it was built from and a digest of the site it wrote.
+!!! `djinn doc check` reads both; a source that moved or a rendered file that
+!!! rotted is a deviation, not a silent stale page.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.doc.model
+
+read everything from nil.std.system
+read everything from nil.std.io
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.nildata
+
+constant SCHEMA_ID as text is "djinn.doc.manifest.v1"
+
+public manifest-schema returns text begin paragraph
+    give SCHEMA_ID
+end paragraph
+
+
+!!! --- Shapes -----------------------------------------------------------------
+
+public doc-page begin record
+    field slug as text
+    field title as text
+    field section as text
+    field source as text
+    field summary as text
+    field body as text
+end record
+
+public api-decl begin record
+    field module-name as text
+    field name as text
+    field qualified as text
+    field kind as text
+    field signature as text
+    field summary as text
+    field returns-note as text
+    field source as text
+    field line as number
+    field level as number
+    field visible as boolean
+end record
+
+public api-module begin record
+    field module-name as text
+    field slug as text
+    field count as number
+end record
+
+public project-info begin record
+    field name as text
+    field version as text
+    field tags as text
+    field canon-path as text
+    field canon-ok as boolean
+    field complaint as text
+end record
+
+public version-entry begin record
+    field directory as text
+    field version as text
+    field project as text
+    field pages as number
+    field declarations as number
+    field manifest-ok as boolean
+end record
+
+public manifest-info begin record
+    field schema as text
+    field project as text
+    field version as text
+    field docs-digest as text
+    field api-digest as text
+    field site-digest as text
+    field docs-count as number
+    field api-count as number
+    field pages as number
+    field declarations as number
+    field complaint as text
+end record
+
+
+!!! --- Small nildata readers --------------------------------------------------
+
+public value-text-at receives holder as nil.std.nildata.Value, key as text, fallback as text returns text begin paragraph
+    value found is nil.std.nildata::object_get with `value` being holder, key being key
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    value shown is nil.std.nildata::text_value with `value` being held
+                    consider shown
+                        when Result.Ok holding out then give out
+                        otherwise give fallback
+                    end consider
+                end block
+                otherwise give fallback
+            end consider
+        end block
+        otherwise give fallback
+    end consider
+end paragraph
+
+value-number-at receives holder as nil.std.nildata.Value, key as text, fallback as number returns number begin paragraph
+    value found is nil.std.nildata::object_get with `value` being holder, key being key
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    value shown is nil.std.nildata::as_i64 with `value` being held
+                    consider shown
+                        when Result.Ok holding out then give out
+                        otherwise give fallback
+                    end consider
+                end block
+                otherwise give fallback
+            end consider
+        end block
+        otherwise give fallback
+    end consider
+end paragraph
+
+value-json-at receives holder as nil.std.nildata.Value, key as text returns text begin paragraph
+    value found is nil.std.nildata::object_get with `value` being holder, key being key
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    value shown is nil.std.nildata::to_json with `value` being held
+                    consider shown
+                        when Result.Ok holding out then give out
+                        otherwise give ""
+                    end consider
+                end block
+                otherwise give ""
+            end consider
+        end block
+        otherwise give ""
+    end consider
+end paragraph
+
+
+!!! --- Project canon -----------------------------------------------------------
+
+find-canon receives root as text returns text begin paragraph
+    value names is directory-names with path being root
+    consider names
+        when Result.Ok holding listed then begin block
+            variable index as number is 0
+            variable found as text is ""
+            repeat while index is less than (vec-length with listed)
+                value item is vec-get with listed, index
+                consider item
+                    when Option.Some holding name then begin block
+                        when (nil.std.text::starts_with with s being name, prefix being "djinn.") and (nil.std.text::ends_with with s being name, suffix being ".nildata") then
+                            give combine with part1 being root, part2 being name
+                        end when
+                    end block
+                    otherwise begin block
+                        variable unused as number is 0
+                    end block
+                end consider
+                set index to index plus 1
+            end repeat
+        end block
+        when Result.Error holding why then begin block
+            variable unused as number is 0
+        end block
+    end consider
+    give ""
+end paragraph
+
+version-file receives root as text returns text begin paragraph
+    value reading is read-text with path being (combine with part1 being root, part2 being "version")
+    consider reading
+        when Result.Ok holding body then begin block
+            value trimmed-body is trim with s being body
+            when not (trimmed-body equals "") then
+                give trimmed-body
+            end when
+        end block
+        when Result.Error holding why then begin block
+            variable unused as number is 0
+        end block
+    end consider
+    give ""
+end paragraph
+
+public load-project receives root as text returns project-info begin paragraph
+    variable info as project-info is build project-info with
+        name being "project", version being "unversioned", tags being "",
+        canon-path being "", canon-ok being false, complaint being ""
+    value fallback-name is nil.std.io::basename with path being root
+    value from-version-file is version-file with root being root
+    when not (fallback-name equals "") then
+        set info.name to fallback-name
+    end when
+    when not (from-version-file equals "") then
+        set info.version to from-version-file
+    end when
+
+    value canon is find-canon with root being root
+    when canon equals "" then
+        set info.complaint to "no project canon (djinn.<name>.nildata) found at the project root"
+        give info
+    end when
+    set info.canon-path to canon
+
+    value reading is read-text with path being canon
+    consider reading
+        when Result.Error holding why then begin block
+            set info.complaint to ("the project canon cannot be read: " plus why)
+            give info
+        end block
+        when Result.Ok holding source then begin block
+            value parsed is nil.std.nildata::loads with source being source
+            consider parsed
+                when Result.Error holding why then begin block
+                    set info.complaint to ("the project canon did not parse: " plus why)
+                    give info
+                end block
+                when Result.Ok holding document then begin block
+                    value stated-name is value-text-at with holder being document, key being "name", fallback being ""
+                    value stated-version is value-text-at with holder being document, key being "version", fallback being ""
+                    value stated-schema is value-text-at with holder being document, key being "schema", fallback being ""
+                    when not (stated-name equals "") then
+                        set info.name to stated-name
+                    end when
+                    when not (stated-version equals "") then
+                        set info.version to stated-version
+                    end when
+                    set info.tags to value-json-at with holder being document, key being "tags"
+                    set info.canon-ok to true
+                    when not (stated-schema equals "") and not (stated-schema equals "djinn.project.v1") then
+                        set info.complaint to ("unknown project canon schema: " plus stated-schema)
+                    end when
+                end block
+            end consider
+        end block
+    end consider
+    give info
+end paragraph
+
+!!! A version is a directory name, so only path-safe characters survive.
+public safe-version receives raw as text returns text begin paragraph
+    value source is trim with s being raw
+    variable out as text is ""
+    variable index as number is 0
+    value total as number is nil.std.text::length with s being source
+    repeat while index is less than total
+        value piece is substring with s being source, start being index, length being 1
+        value code is nil.std.text::byte_at with s being source, index being index
+        when ((code is at least 97) and (code is at most 122)) or ((code is at least 65) and (code is at most 90)) or ((code is at least 48) and (code is at most 57)) or (piece equals "-") or (piece equals "_") or (piece equals ".") then
+            set out to out plus piece
+        otherwise
+            set out to out plus "-"
+        end when
+        set index to index plus 1
+    end repeat
+    when out equals "" or out equals "." or out equals ".." then
+        give "unversioned"
+    end when
+    when nil.std.text::starts_with with s being out, prefix being "." then
+        set out to "version" plus out
+    end when
+    give out
+end paragraph
+
+
+!!! --- Manifest ----------------------------------------------------------------
+
+manifest-quote receives raw as text returns text begin paragraph
+    value slash as text is "\"
+    variable out as text is raw
+    set out to replace with s being out, old-value being slash, new-value being (slash plus slash)
+    set out to replace with s being out, old-value being quote, new-value being (slash plus quote)
+    set out to replace with s being out, old-value being newline, new-value being (slash plus "n")
+    set out to replace with s being out, old-value being tab, new-value being (slash plus "t")
+    give quote plus out plus quote
+end paragraph
+
+public manifest-source receives project as text, version as text, docs-digest as text,
+    api-digest as text, site-digest as text, docs-count as number, api-count as number,
+    pages as number, declarations as number returns text begin paragraph
+    value line-sep as text is newline
+    variable out as text is "nildata 1" plus line-sep
+    set out to out plus "object" plus line-sep
+    set out to out plus "  schema is " plus (manifest-quote with raw being SCHEMA_ID) plus line-sep
+    set out to out plus "  project is " plus (manifest-quote with raw being project) plus line-sep
+    set out to out plus "  version is " plus (manifest-quote with raw being version) plus line-sep
+    set out to out plus "  docsDigest is " plus (manifest-quote with raw being docs-digest) plus line-sep
+    set out to out plus "  apiDigest is " plus (manifest-quote with raw being api-digest) plus line-sep
+    set out to out plus "  siteDigest is " plus (manifest-quote with raw being site-digest) plus line-sep
+    set out to out plus formatted "  docsCount is {docs-count}" plus line-sep
+    set out to out plus formatted "  apiCount is {api-count}" plus line-sep
+    set out to out plus formatted "  pages is {pages}" plus line-sep
+    set out to out plus formatted "  declarations is {declarations}" plus line-sep
+    set out to out plus "end object" plus line-sep
+    give out
+end paragraph
+
+public load-manifest receives path as text returns manifest-info begin paragraph
+    variable info as manifest-info is build manifest-info with
+        schema being "", project being "", version being "",
+        docs-digest being "", api-digest being "", site-digest being "",
+        docs-count being 0, api-count being 0, pages being 0, declarations being 0,
+        complaint being ""
+    value reading is read-text with path being path
+    consider reading
+        when Result.Error holding why then begin block
+            set info.complaint to ("manifest cannot be read: " plus why)
+            give info
+        end block
+        when Result.Ok holding source then begin block
+            value parsed is nil.std.nildata::loads with source being source
+            consider parsed
+                when Result.Error holding why then begin block
+                    set info.complaint to ("manifest did not parse: " plus why)
+                    give info
+                end block
+                when Result.Ok holding document then begin block
+                    set info.schema to value-text-at with holder being document, key being "schema", fallback being ""
+                    set info.project to value-text-at with holder being document, key being "project", fallback being ""
+                    set info.version to value-text-at with holder being document, key being "version", fallback being ""
+                    set info.docs-digest to value-text-at with holder being document, key being "docsDigest", fallback being ""
+                    set info.api-digest to value-text-at with holder being document, key being "apiDigest", fallback being ""
+                    set info.site-digest to value-text-at with holder being document, key being "siteDigest", fallback being ""
+                    set info.docs-count to value-number-at with holder being document, key being "docsCount", fallback being 0
+                    set info.api-count to value-number-at with holder being document, key being "apiCount", fallback being 0
+                    set info.pages to value-number-at with holder being document, key being "pages", fallback being 0
+                    set info.declarations to value-number-at with holder being document, key being "declarations", fallback being 0
+                end block
+            end consider
+        end block
+    end consider
+    give info
+end paragraph
+
+public load-versions receives out-root as text returns array of version-entry begin paragraph
+    variable entries as array of version-entry is []
+    when not (nil.std.io::directory_exists with path being out-root) then
+        give entries
+    end when
+    value names is directory-names with path being out-root
+    consider names
+        when Result.Ok holding listed then begin block
+            variable index as number is 0
+            repeat while index is less than (vec-length with listed)
+                value item is vec-get with listed, index
+                consider item
+                    when Option.Some holding name then begin block
+                        when not (name equals "assets") then
+                            value child is combine with part1 being out-root, part2 being name
+                            when nil.std.io::directory_exists with path being child then
+                                value leaf is load-manifest with path being (combine with part1 being child, part2 being "doc-manifest.nildata")
+                                variable entry as version-entry is build version-entry with
+                                    directory being name, version being name, project being "unknown",
+                                    pages being 0, declarations being 0, manifest-ok being false
+                                when leaf.complaint equals "" and leaf.schema equals SCHEMA_ID then
+                                    set entry.manifest-ok to true
+                                    when not (leaf.version equals "") then
+                                        set entry.version to leaf.version
+                                    end when
+                                    when not (leaf.project equals "") then
+                                        set entry.project to leaf.project
+                                    end when
+                                    set entry.pages to leaf.pages
+                                    set entry.declarations to leaf.declarations
+                                end when
+                                append entry to entries
+                            end when
+                        end when
+                    end block
+                    otherwise begin block
+                        variable unused as number is 0
+                    end block
+                end consider
+                set index to index plus 1
+            end repeat
+        end block
+        when Result.Error holding why then begin block
+            variable unused as number is 0
+        end block
+    end consider
+    give entries
+end paragraph
+
+
+!!! --- Source file collection ------------------------------------------------
+
+wanted-file receives relative as text, extensions as array of text returns boolean begin paragraph
+    when (the length of extensions) equals 0 then
+        give true
+    end when
+    value ext is to_lower with s being (nil.std.io::extension_no_dot with path being relative)
+    variable index as number is 0
+    repeat while index is less than (the length of extensions)
+        when ext equals (extensions at index) then
+            give true
+        end when
+        set index to index plus 1
+    end repeat
+    give false
+end paragraph
+
+public collect-files receives root as text, prefix as text, extensions as array of text, errors as array of text returns array of text begin paragraph
+    variable found as array of text is []
+    when not (nil.std.io::directory_exists with path being root) then
+        append (formatted "not a directory: {root}") to errors
+        give found
+    end when
+    variable pending-full as array of text is [root]
+    variable pending-rel as array of text is [prefix]
+    variable cursor as number is 0
+    repeat while cursor is less than (the length of pending-full)
+        value dir is pending-full at cursor
+        value rel-base is pending-rel at cursor
+        value names is nil.std.io::directory_names with path being dir
+        consider names
+            when Result.Ok holding listed then begin block
+                variable index as number is 0
+                repeat while index is less than (vec-length with listed)
+                    value item is vec-get with listed, index
+                    consider item
+                        when Option.Some holding name then begin block
+                            when not (nil.std.text::starts_with with s being name, prefix being ".") then
+                                value child-full is combine with part1 being dir, part2 being name
+                                variable child-rel as text is name
+                                when not (rel-base equals "") then
+                                    set child-rel to rel-base plus "/" plus name
+                                end when
+                                when nil.std.io::directory_exists with path being child-full then
+                                    append child-full to pending-full
+                                    append child-rel to pending-rel
+                                end when
+                                when not (nil.std.io::directory_exists with path being child-full) then
+                                    when wanted-file with relative being child-rel, extensions being extensions then
+                                        append child-rel to found
+                                    end when
+                                end when
+                            end when
+                        end block
+                        otherwise begin block
+                            variable unused as number is 0
+                        end block
+                    end consider
+                    set index to index plus 1
+                end repeat
+            end block
+            when Result.Error holding why then begin block
+                append (formatted "cannot list '{dir}': {why}") to errors
+            end block
+        end consider
+        set cursor to cursor plus 1
+    end repeat
+    give found
+end paragraph

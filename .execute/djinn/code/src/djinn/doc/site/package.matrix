@@ -1,0 +1,827 @@
+!!! djinn.doc.site — render the versioned documentation site and API reference.
+!!!
+!!! Output is plain static HTML in the Lambda design language: one field,
+!!! roles not colours, hierarchy by size and opacity.  Everything produced
+!!! lands under an output root (default `.execute/djinn-void/doc`):
+!!!
+!!!   <out-root>/assets/{lambda.css,doc.css}
+!!!   <out-root>/<version>/doc-manifest.nildata
+!!!   <out-root>/<version>/index.html
+!!!   <out-root>/<version>/<doc page>.html
+!!!   <out-root>/<version>/api/index.html
+!!!   <out-root>/<version>/api/<module>.html
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.doc.site
+
+read everything from nil.std.system
+read everything from nil.std.io
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from djinn.paths
+read everything from djinn.doc.model
+read everything from djinn.doc.markdown
+read everything from djinn.doc.api
+
+
+public site-result begin record
+    field version as text
+    field project as text
+    field directory as text
+    field docs-count as number
+    field api-count as number
+    field pages as number
+    field declarations as number
+    field docs-digest as text
+    field api-digest as text
+    field site-digest as text
+    field complaint as text
+end record
+
+
+!!! --- Small helpers -------------------------------------------------------------
+
+public digest-text receives raw as text returns text begin paragraph
+    value outcome is sha256_hex with data being (to_bytes with s being raw)
+    consider outcome
+        when Result.Ok holding digest then give digest
+        when Result.Error holding why then give ""
+    end consider
+    give ""
+end paragraph
+
+public ensure-directory receives path as text, mutable errors as array of text returns boolean begin paragraph
+    when directory-exists with path being path then
+        give yes
+    end when
+    value made is create-directory-all with path being path
+    consider made
+        when Result.Ok holding created then give created
+        when Result.Error holding why then begin block
+            append (formatted "cannot create directory '{path}': {why}") to errors
+            give no
+        end block
+    end consider
+    give no
+end paragraph
+
+public write-output receives path as text, content as text, mutable errors as array of text returns boolean begin paragraph
+    value outcome is write-text with path being path, content being content
+    consider outcome
+        when Result.Ok holding stored then give stored
+        when Result.Error holding why then begin block
+            append (formatted "cannot write '{path}': {why}") to errors
+            give no
+        end block
+    end consider
+    give no
+end paragraph
+
+
+!!! --- Documents -----------------------------------------------------------------
+
+public page-target receives relative as text returns text begin paragraph
+    value lower-relative is to_lower with s being relative
+    value size as number is nil.std.text::length with s being relative
+    when nil.std.text::ends_with with s being lower-relative, suffix being ".markdown" then
+        give (substring with s being relative, start being 0, length being (size minus 9)) plus ".html"
+    end when
+    when nil.std.text::ends_with with s being lower-relative, suffix being ".nildata" then
+        give (substring with s being relative, start being 0, length being (size minus 8)) plus ".html"
+    end when
+    when nil.std.text::ends_with with s being lower-relative, suffix being ".md" then
+        give (substring with s being relative, start being 0, length being (size minus 3)) plus ".html"
+    end when
+    give relative
+end paragraph
+
+public page-section receives target as text returns text begin paragraph
+    value slash is index_of with s being target, needle being "/"
+    when slash is greater than 0 then
+        give substring with s being target, start being 0, length being slash
+    end when
+    give "docs"
+end paragraph
+
+public load-doc-pages receives root as text, files as array of text, mutable errors as array of text returns array of doc-page begin paragraph
+    variable pages as array of doc-page is []
+    value docs-root is combine with part1 being root, part2 being "docs"
+    variable index as number is 0
+    repeat while index is less than (the length of files)
+        value relative is files at index
+        value ext is to_lower with s being (nil.std.io::extension_no_dot with path being relative)
+        when (ext equals "md") or (ext equals "markdown") or (ext equals "html") or (ext equals "htm") or (ext equals "nildata") then
+            value full is combine with part1 being docs-root, part2 being relative
+            value reading is read-text with path being full
+            consider reading
+                when Result.Ok holding source then begin block
+                    value target is page-target with relative being relative
+                    when ext equals "nildata" then
+                        value parsed is nil.std.nildata::loads with source being source
+                        consider parsed
+                            when Result.Ok holding document then begin block
+                                value doc-title is value-text-at with holder being document, key being "title", fallback being target
+                                value stated-format is to_lower with s being (value-text-at with holder being document, key being "format", fallback being "markdown")
+                                value raw-body is value-text-at with holder being document, key being "body", fallback being ""
+                                variable rendered as text is render-markdown with source being raw-body
+                                when stated-format equals "html" then
+                                    set rendered to raw-body
+                                end when
+                                when stated-format equals "text" then
+                                    set rendered to "<p>" plus (nil.std.markup::escape_text with content being raw-body) plus "</p>"
+                                end when
+                                variable section-name as text is page-section with target being target
+                                value stated-section is value-text-at with holder being document, key being "section", fallback being ""
+                                when not (stated-section equals "") then
+                                    set section-name to stated-section
+                                end when
+                                value stated-summary is value-text-at with holder being document, key being "summary", fallback being ""
+                                variable summary-text as text is stated-summary
+                                when summary-text equals "" then
+                                    set summary-text to plain-excerpt with source being raw-body
+                                end when
+                                append (build doc-page with slug being target, title being doc-title,
+                                    section being section-name, source being relative,
+                                    summary being summary-text, body being rendered) to pages
+                            end block
+                            when Result.Error holding why then begin block
+                                append (formatted "cannot parse nildata doc '{relative}': {why}") to errors
+                            end block
+                        end consider
+                    end when
+                    when not (ext equals "nildata") then
+                        value section-name is page-section with target being target
+                        value title is markdown-title with source being source, fallback being target
+                        variable body-html as text is render-markdown with source being source
+                        when (ext equals "html") or (ext equals "htm") then
+                            set body-html to source
+                        end when
+                        variable summary-text as text is plain-excerpt with source being source
+                        when (ext equals "html") or (ext equals "htm") then
+                            set summary-text to ""
+                        end when
+                        append (build doc-page with slug being target, title being title,
+                            section being section-name, source being relative,
+                            summary being summary-text,
+                            body being body-html) to pages
+                    end when
+                end block
+                when Result.Error holding why then begin block
+                    append (formatted "cannot read doc '{relative}': {why}") to errors
+                end block
+            end consider
+        end when
+        set index to index plus 1
+    end repeat
+    give pages
+end paragraph
+
+public docs-blob receives root as text, files as array of text returns text begin paragraph
+    variable out as text is ""
+    value docs-root is combine with part1 being root, part2 being "docs"
+    variable index as number is 0
+    repeat while index is less than (the length of files)
+        value relative is files at index
+        value full is combine with part1 being docs-root, part2 being relative
+        value reading is read-text with path being full
+        consider reading
+            when Result.Ok holding source then begin block
+                set out to out plus relative plus newline plus source plus newline
+            end block
+            when Result.Error holding why then begin block
+                variable unused as number is 0
+            end block
+        end consider
+        set index to index plus 1
+    end repeat
+    give out
+end paragraph
+
+public api-blob receives decls as array of api-decl returns text begin paragraph
+    variable out as text is ""
+    variable index as number is 0
+    repeat while index is less than (the length of decls)
+        value d is decls at index
+        set out to out plus d.module-name plus "|" plus d.qualified plus "|" plus d.kind plus "|" plus d.signature plus "|" plus d.summary plus "|" plus d.returns-note plus "|" plus d.source plus "|" plus formatted "{d.line}" plus newline
+        set index to index plus 1
+    end repeat
+    give out
+end paragraph
+
+
+!!! --- Stylesheet ----------------------------------------------------------------
+
+public doc-css returns text begin paragraph
+    value nl as text is newline
+    variable out as text is ".docs-layout { display: grid; grid-template-columns: 220px 1fr; gap: 44px; align-items: start; }" plus nl
+    set out to out plus ".doc-side { position: sticky; top: 18px; font-size: 13px; }" plus nl
+    set out to out plus ".doc-side h2 { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: rgb(var(--lam-ink-dim)); margin: 0 0 8px; }" plus nl
+    set out to out plus ".doc-side a { display: block; padding: 3px 0; color: rgb(var(--lam-ink-dim)); }" plus nl
+    set out to out plus ".doc-side a:hover { color: rgb(var(--lam-ink)); text-decoration: none; }" plus nl
+    set out to out plus ".doc-side a.on { color: rgb(var(--lam-accent)); }" plus nl
+    set out to out plus ".doc-body h1 { margin: 0 0 20px; font-size: 34px; font-weight: 300; letter-spacing: 0.06em; }" plus nl
+    set out to out plus ".doc-body h2 { margin: 34px 0 12px; padding-bottom: 6px; border-bottom: 1px solid rgb(var(--lam-line) / 0.25); font-size: 22px; font-weight: 400; letter-spacing: 0.05em; }" plus nl
+    set out to out plus ".doc-body h3 { margin: 24px 0 8px; font-size: 17px; font-weight: 500; }" plus nl
+    set out to out plus ".doc-body h4, .doc-body h5, .doc-body h6 { margin: 18px 0 6px; font-size: 14px; font-weight: 500; color: rgb(var(--lam-ink-dim)); }" plus nl
+    set out to out plus ".doc-body p { margin: 0 0 14px; max-width: 78ch; line-height: 1.65; }" plus nl
+    set out to out plus ".doc-body li { line-height: 1.65; }" plus nl
+    set out to out plus ".doc-body .doc-list { margin: 0 0 14px; padding-left: 22px; }" plus nl
+    set out to out plus ".doc-body blockquote { margin: 16px 0; padding: 2px 0 2px 16px; border-left: 2px solid rgb(var(--lam-accent) / 0.6); color: rgb(var(--lam-ink-dim)); }" plus nl
+    set out to out plus ".doc-body blockquote p { margin: 0; }" plus nl
+    set out to out plus ".doc-body code { padding: 1px 4px; background: rgb(var(--lam-line) / 0.14); color: rgb(var(--lam-ink)); }" plus nl
+    set out to out plus ".doc-body .code-block { margin: 16px 0; padding: 14px 16px; border: 1px solid rgb(var(--lam-line) / 0.2); overflow-x: auto; }" plus nl
+    set out to out plus ".doc-body .code-block code { padding: 0; background: none; white-space: pre; }" plus nl
+    set out to out plus ".doc-body .doc-table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: 14px; }" plus nl
+    set out to out plus ".doc-body .doc-table th { text-align: left; padding: 0 14px 7px 0; font-size: 10px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: rgb(var(--lam-ink-dim)); border-bottom: 1px solid rgb(var(--lam-line) / 0.2); }" plus nl
+    set out to out plus ".doc-body .doc-table td { padding: 9px 14px 9px 0; border-bottom: 1px solid rgb(var(--lam-line) / 0.1); vertical-align: baseline; }" plus nl
+    set out to out plus ".doc-body hr { margin: 26px 0; border: 0; border-top: 1px solid rgb(var(--lam-line) / 0.25); }" plus nl
+    set out to out plus ".hero h1 { margin: 0 0 6px; font-size: 38px; font-weight: 300; letter-spacing: 0.1em; }" plus nl
+    set out to out plus ".hero .ver { color: rgb(var(--lam-accent)); }" plus nl
+    set out to out plus ".figures { display: flex; flex-wrap: wrap; gap: 40px; margin: 26px 0 40px; }" plus nl
+    set out to out plus ".fig .label { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: rgb(var(--lam-ink-dim)); }" plus nl
+    set out to out plus ".fig .n { margin-top: 4px; font-size: 30px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }" plus nl
+    set out to out plus ".decl { padding: 14px 0; border-bottom: 1px solid rgb(var(--lam-line) / 0.14); }" plus nl
+    set out to out plus ".decl .kind { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: rgb(var(--lam-accent)); }" plus nl
+    set out to out plus ".decl .signature { margin: 5px 0 6px; white-space: pre-wrap; font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, monospace; font-size: 12.5px; }" plus nl
+    set out to out plus ".decl .signature code { padding: 0; background: none; }" plus nl
+    set out to out plus ".decl .summary { margin: 0 0 6px; max-width: 78ch; }" plus nl
+    set out to out plus ".decl .returns { margin: 0 0 6px; font-size: 13px; color: rgb(var(--lam-ink-dim)); }" plus nl
+    set out to out plus ".decl .where { font-size: 11px; color: rgb(var(--lam-ink-dim)); letter-spacing: 0.04em; }" plus nl
+    set out to out plus "footer { padding: 18px 28px; border-top: 1px solid rgb(var(--lam-line) / 0.15); font-size: 11px; letter-spacing: 0.12em; color: rgb(var(--lam-ink-dim)); }" plus nl
+    set out to out plus ".bar .search { position: relative; margin-left: auto; }" plus nl
+    set out to out plus ".bar .search input { width: 220px; padding: 5px 0; font-family: inherit; font-size: 13px; letter-spacing: 0.04em; color: rgb(var(--lam-ink)); background: transparent; border: 0; border-bottom: 1px solid rgb(var(--lam-line) / 0.4); outline: none; }" plus nl
+    set out to out plus ".bar .search input:focus { border-bottom-color: rgb(var(--lam-accent)); }" plus nl
+    set out to out plus ".bar .search input::placeholder { color: rgb(var(--lam-ink-dim)); opacity: 0.8; }" plus nl
+    set out to out plus ".bar .search + .away { margin-left: 18px; }" plus nl
+    set out to out plus "#doc-results { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 320px; max-width: 480px; max-height: 60vh; overflow-y: auto; background: rgb(var(--lam-field-edge)); border: 1px solid rgb(var(--lam-line) / 0.35); }" plus nl
+    set out to out plus "#doc-results:empty { display: none; }" plus nl
+    set out to out plus "#doc-results a { display: block; padding: 7px 10px; font-size: 13px; color: rgb(var(--lam-ink)); border-bottom: 1px solid rgb(var(--lam-line) / 0.12); }" plus nl
+    set out to out plus "#doc-results a:hover { background: rgb(var(--lam-ink) / 0.05); text-decoration: none; color: rgb(var(--lam-accent)); }" plus nl
+    set out to out plus "#doc-results .none { display: block; padding: 7px 10px; font-size: 12px; color: rgb(var(--lam-ink-dim)); }" plus nl
+    give out
+end paragraph
+
+
+!!! --- Search index ---------------------------------------------------------------
+
+public js-string receives raw as text returns text begin paragraph
+    value slash as text is newline
+    value backslash as text is (substring with s being (quote plus "\\" plus quote), start being 1, length being 1)
+    variable out as text is raw
+    set out to replace with s being out, old-value being backslash, new-value being (backslash plus backslash)
+    set out to replace with s being out, old-value being quote, new-value being (backslash plus quote)
+    set out to replace with s being out, old-value being newline, new-value being (backslash plus "n")
+    set out to replace with s being out, old-value being tab, new-value being (backslash plus "t")
+    give quote plus out plus quote
+end paragraph
+
+public build-search-index receives pages as array of doc-page, decls as array of api-decl returns text begin paragraph
+    variable out as text is "window.DJINN_DOC_INDEX = [" plus newline
+    variable first-entry as boolean is yes
+    variable index as number is 0
+    repeat while index is less than (the length of pages)
+        value p is pages at index
+        when not first-entry then
+            set out to out plus "," plus newline
+        end when
+        set out to out plus "{t:" plus (js-string with raw being p.title) plus ",u:" plus (js-string with raw being p.slug) plus ",k:'doc',s:" plus (js-string with raw being p.summary) plus "}"
+        set first-entry to no
+        set index to index plus 1
+    end repeat
+    variable decl-index as number is 0
+    repeat while decl-index is less than (the length of decls)
+        value decl is decls at decl-index
+        value link-text is "api/" plus (module-slug with module-name being decl.module-name) plus ".html#" plus (anchor-for with qualified being decl.qualified)
+        when not first-entry then
+            set out to out plus "," plus newline
+        end when
+        set out to out plus "{t:" plus (js-string with raw being decl.qualified) plus ",u:" plus (js-string with raw being link-text) plus ",k:" plus (js-string with raw being decl.kind) plus ",s:" plus (js-string with raw being decl.summary) plus "}"
+        set first-entry to no
+        set decl-index to decl-index plus 1
+    end repeat
+    set out to out plus newline plus "];" plus newline
+    give out
+end paragraph
+
+public search-js returns text begin paragraph
+    value nl as text is newline
+    variable out as text is "(function () {" plus nl
+    set out to out plus "  var input = document.getElementById('doc-search');" plus nl
+    set out to out plus "  var box = document.getElementById('doc-results');" plus nl
+    set out to out plus "  if (!input || !box) { return; }" plus nl
+    set out to out plus "  var index = window.DJINN_DOC_INDEX || [];" plus nl
+    set out to out plus "  var root = window.DJINN_DOC_ROOT || '';" plus nl
+    set out to out plus "  function clearBox() {" plus nl
+    set out to out plus "    while (box.firstChild) { box.removeChild(box.firstChild); }" plus nl
+    set out to out plus "  }" plus nl
+    set out to out plus "  function search() {" plus nl
+    set out to out plus "    var query = input.value.trim().toLowerCase();" plus nl
+    set out to out plus "    clearBox();" plus nl
+    set out to out plus "    if (query.length === 0) { return; }" plus nl
+    set out to out plus "    var terms = query.split(' ');" plus nl
+    set out to out plus "    var shown = 0;" plus nl
+    set out to out plus "    for (var i = 0; i < index.length && shown < 12; i++) {" plus nl
+    set out to out plus "      var entry = index[i];" plus nl
+    set out to out plus "      var haystack = (entry.t + ' ' + entry.s + ' ' + entry.k).toLowerCase();" plus nl
+    set out to out plus "      var matches = true;" plus nl
+    set out to out plus "      for (var j = 0; j < terms.length; j++) {" plus nl
+    set out to out plus "        var term = terms[j];" plus nl
+    set out to out plus "        if (term.length === 0) { continue; }" plus nl
+    set out to out plus "        if (haystack.indexOf(term) < 0) { matches = false; break; }" plus nl
+    set out to out plus "      }" plus nl
+    set out to out plus "      if (!matches) { continue; }" plus nl
+    set out to out plus "      var link = document.createElement('a');" plus nl
+    set out to out plus "      link.href = root + entry.u;" plus nl
+    set out to out plus "      link.textContent = entry.t;" plus nl
+    set out to out plus "      link.title = entry.k + (entry.s ? ' — ' + entry.s : '');" plus nl
+    set out to out plus "      box.appendChild(link);" plus nl
+    set out to out plus "      shown++;" plus nl
+    set out to out plus "    }" plus nl
+    set out to out plus "    if (shown === 0) {" plus nl
+    set out to out plus "      var none = document.createElement('span');" plus nl
+    set out to out plus "      none.className = 'none';" plus nl
+    set out to out plus "      none.textContent = 'no matches';" plus nl
+    set out to out plus "      box.appendChild(none);" plus nl
+    set out to out plus "    }" plus nl
+    set out to out plus "  }" plus nl
+    set out to out plus "  input.addEventListener('input', search);" plus nl
+    set out to out plus "  input.addEventListener('keydown', function (event) {" plus nl
+    set out to out plus "    if (event.key === 'Escape') { input.value = ''; clearBox(); }" plus nl
+    set out to out plus "  });" plus nl
+    set out to out plus "})();" plus nl
+    give out
+end paragraph
+
+!!! --- Page chrome ---------------------------------------------------------------
+
+public render-header receives title as text, prefix as text, site-name as text, version-label as text returns text begin paragraph
+    variable out as text is "<!doctype html>" plus newline
+    set out to out plus "<html lang='en' class='lambda' data-lambda-theme='dark'>" plus newline
+    set out to out plus "<head>" plus newline
+    set out to out plus "<meta charset='utf-8'>" plus newline
+    set out to out plus "<meta name='viewport' content='width=device-width, initial-scale=1'>" plus newline
+    set out to out plus "<meta name='color-scheme' content='dark light'>" plus newline
+    set out to out plus "<title>" plus title plus " &middot; " plus site-name plus "</title>" plus newline
+    set out to out plus "<link rel='stylesheet' href='" plus prefix plus "../assets/lambda.css'>" plus newline
+    set out to out plus "<link rel='stylesheet' href='" plus prefix plus "../assets/doc.css'>" plus newline
+    set out to out plus "<script>window.DJINN_DOC_ROOT = '" plus prefix plus "';</script>" plus newline
+    set out to out plus "<script src='" plus prefix plus "../assets/search.js' defer></script>" plus newline
+    set out to out plus "<script src='" plus prefix plus "../assets/search-index.js' defer></script>" plus newline
+    set out to out plus "</head>" plus newline
+    set out to out plus "<body>" plus newline
+    set out to out plus "<div class='lambda'>" plus newline
+    set out to out plus "<header class='bar'>" plus newline
+    set out to out plus "<span class='mark'><strong>djinn</strong> docs &middot; " plus site-name plus "</span>" plus newline
+    set out to out plus "<nav>" plus newline
+    set out to out plus "<a href='" plus prefix plus "index.html'>overview</a>" plus newline
+    set out to out plus "<a href='" plus prefix plus "api/index.html'>api</a>" plus newline
+    set out to out plus "</nav>" plus newline
+    set out to out plus "<span class='search'><input id='doc-search' type='search' placeholder='search docs + api' autocomplete='off' aria-label='search documentation'><span id='doc-results'></span></span>" plus newline
+    set out to out plus "<span class='away'>" plus version-label plus "</span>" plus newline
+    set out to out plus "</header>" plus newline
+    set out to out plus "<main>" plus newline
+    give out
+end paragraph
+
+public render-footer receives site-name as text, version-label as text returns text begin paragraph
+    value nl as text is newline
+    variable out as text is "</main>" plus nl
+    set out to out plus "<footer>" plus site-name plus " &mdash; " plus version-label plus " &middot; generated by djinn doc</footer>" plus nl
+    set out to out plus "</div>" plus nl
+    set out to out plus "</body>" plus nl
+    set out to out plus "</html>" plus nl
+    give out
+end paragraph
+
+public render-doc-nav receives pages as array of doc-page, current as text, prefix as text returns text begin paragraph
+    variable out as text is "<h2>documents</h2>"
+    variable index as number is 0
+    repeat while index is less than (the length of pages)
+        value p is pages at index
+        value title-html is nil.std.markup::escape_text with content being p.title
+        variable cls as text is ""
+        when p.slug equals current then
+            set cls to " class='on'"
+        end when
+        set out to out plus "<a href='" plus prefix plus p.slug plus "'" plus cls plus ">" plus title-html plus "</a>"
+        set index to index plus 1
+    end repeat
+    give out
+end paragraph
+
+public render-doc-page receives page as doc-page, pages as array of doc-page, site-name as text, version-label as text returns text begin paragraph
+    value title-html is nil.std.markup::escape_text with content being page.title
+    variable out as text is render-header with title being title-html, prefix being "", site-name being site-name, version-label being version-label
+    set out to out plus "<div class='docs-layout'><aside class='doc-side'>"
+    set out to out plus (render-doc-nav with pages being pages, current being page.slug, prefix being "")
+    set out to out plus "</aside><article class='doc-body'>"
+    set out to out plus page.body
+    set out to out plus "</article></div>"
+    set out to out plus (render-footer with site-name being site-name, version-label being version-label)
+    give out
+end paragraph
+
+public render-version-list receives out-root as text, current-dir as text, prefix as text, current-label as text, current-pages as number, current-decls as number returns text begin paragraph
+    variable out as text is "<table class='rows'><thead><tr><th>version</th><th>state</th><th>documents</th><th>declarations</th></tr></thead><tbody>"
+    set out to out plus "<tr><td class='mono'>" plus (nil.std.markup::escape_text with content being current-label) plus "</td><td><span class='state on'>current</span></td><td class='n'>" plus formatted "{current-pages}" plus "</td><td class='n'>" plus formatted "{current-decls}" plus "</td></tr>"
+    value entries is load-versions with out-root being out-root
+    variable index as number is 0
+    repeat while index is less than (the length of entries)
+        value entry is entries at index
+        when not (entry.directory equals current-dir) then
+            value entry-label is entry.version plus " (" plus entry.project plus ")"
+            value entry-html is nil.std.markup::escape_text with content being entry-label
+            variable state as text is "<span class='state off'>unverified</span>"
+            when entry.manifest-ok then
+                set state to "<span class='state on'>manifest</span>"
+            end when
+            set out to out plus "<tr><td><a href='" plus prefix plus "../" plus entry.directory plus "/index.html'>" plus entry-html plus "</a></td><td>" plus state plus "</td><td class='n'>" plus formatted "{entry.pages}" plus "</td><td class='n'>" plus formatted "{entry.declarations}" plus "</td></tr>"
+        end when
+        set index to index plus 1
+    end repeat
+    set out to out plus "</tbody></table>"
+    give out
+end paragraph
+
+public render-index receives project as project-info, out-root as text, current-dir as text, pages as array of doc-page, modules as array of api-module, decl-count as number, prefix as text, site-name as text, version-label as text returns text begin paragraph
+    value title-html is nil.std.markup::escape_text with content being project.name
+    value version-html is nil.std.markup::escape_text with content being project.version
+    variable out as text is render-header with title being (title-html plus " documentation"), prefix being prefix, site-name being site-name, version-label being version-label
+    set out to out plus "<section class='part hero'>"
+    set out to out plus "<h1>" plus title-html plus " <span class='ver'>" plus version-html plus "</span></h1>"
+    set out to out plus "<p class='lam-dim'>project documentation and public API</p>"
+    set out to out plus "<div class='figures'>"
+    set out to out plus "<div class='fig'><div class='label'>documents</div><div class='n'>" plus formatted "{the length of pages}" plus "</div></div>"
+    set out to out plus "<div class='fig'><div class='label'>api modules</div><div class='n'>" plus formatted "{the length of modules}" plus "</div></div>"
+    set out to out plus "<div class='fig'><div class='label'>declarations</div><div class='n'>" plus formatted "{decl-count}" plus "</div></div>"
+    set out to out plus "</div></section>"
+
+    set out to out plus "<section class='part'><h2>documents</h2>"
+    set out to out plus "<table class='rows'><thead><tr><th>title</th><th>section</th><th>source</th></tr></thead><tbody>"
+    variable index as number is 0
+    repeat while index is less than (the length of pages)
+        value p is pages at index
+        value page-title-html is nil.std.markup::escape_text with content being p.title
+        value page-section-html is nil.std.markup::escape_text with content being p.section
+        value page-source-html is nil.std.markup::escape_text with content being p.source
+        value page-summary-html is nil.std.markup::escape_text with content being p.summary
+        set out to out plus "<tr><td><a href='" plus prefix plus p.slug plus "'>" plus page-title-html plus "</a><span class='note'>" plus page-summary-html plus "</span></td><td>" plus page-section-html plus "</td><td class='mono'>" plus page-source-html plus "</td></tr>"
+        set index to index plus 1
+    end repeat
+    set out to out plus "</tbody></table></section>"
+
+    set out to out plus "<section class='part'><h2>api</h2>"
+    set out to out plus "<p><a href='" plus prefix plus "api/index.html'>browse " plus formatted "{the length of modules}" plus " module(s), " plus formatted "{decl-count}" plus " declaration(s) &rarr;</a></p>"
+    set out to out plus "</section>"
+
+    set out to out plus "<section class='part'><h2>versions</h2>"
+    set out to out plus (render-version-list with out-root being out-root, current-dir being current-dir, prefix being prefix, current-label being version-label, current-pages being (the length of pages), current-decls being decl-count)
+    set out to out plus "</section>"
+    set out to out plus (render-footer with site-name being site-name, version-label being version-label)
+    give out
+end paragraph
+
+public render-decl receives d as api-decl returns text begin paragraph
+    value kind-html is nil.std.markup::escape_text with content being d.kind
+    value signature-html is nil.std.markup::escape_text with content being d.signature
+    value source-html is nil.std.markup::escape_text with content being d.source
+    variable out as text is "<article class='decl' id='" plus (anchor-for with qualified being d.qualified) plus "'>"
+    set out to out plus "<div class='kind'>" plus kind-html plus "</div>"
+    set out to out plus "<pre class='signature'><code>" plus signature-html plus "</code></pre>"
+    when not (d.summary equals "") then
+        set out to out plus "<p class='summary'>" plus (nil.std.markup::escape_text with content being d.summary) plus "</p>"
+    end when
+    when not (d.returns-note equals "") then
+        set out to out plus "<p class='returns'><span class='kind'>returns</span> " plus (nil.std.markup::escape_text with content being d.returns-note) plus "</p>"
+    end when
+    set out to out plus "<div class='where'>" plus source-html plus ":" plus formatted "{d.line}" plus " &middot; level " plus formatted "{d.level}" plus "</div>"
+    set out to out plus "</article>"
+    give out
+end paragraph
+
+public render-api-index receives modules as array of api-module, out-root as text, current-dir as text, page-count as number, decl-count as number, prefix as text, site-name as text, version-label as text returns text begin paragraph
+    variable out as text is render-header with title being "API reference", prefix being prefix, site-name being site-name, version-label being version-label
+    set out to out plus "<section class='part hero'><h1>API reference</h1>"
+    set out to out plus "<p class='lam-dim'>" plus formatted "{the length of modules}" plus " module(s), " plus formatted "{decl-count}" plus " public declaration(s)</p></section>"
+    set out to out plus "<section class='part'><h2>modules</h2>"
+    set out to out plus "<table class='rows'><thead><tr><th>module</th><th>declarations</th></tr></thead><tbody>"
+    variable index as number is 0
+    repeat while index is less than (the length of modules)
+        value mod is modules at index
+        value name-html is nil.std.markup::escape_text with content being mod.module-name
+        set out to out plus "<tr><td><a href='" plus prefix plus "api/" plus mod.slug plus ".html'>" plus name-html plus "</a></td><td class='n'>" plus formatted "{mod.count}" plus "</td></tr>"
+        set index to index plus 1
+    end repeat
+    set out to out plus "</tbody></table></section>"
+    set out to out plus "<section class='part'><h2>versions</h2>"
+    set out to out plus (render-version-list with out-root being out-root, current-dir being current-dir, prefix being prefix, current-label being version-label, current-pages being page-count, current-decls being decl-count)
+    set out to out plus "</section>"
+    set out to out plus (render-footer with site-name being site-name, version-label being version-label)
+    give out
+end paragraph
+
+public render-module-page receives mod as api-module, decls as array of api-decl, out-root as text, current-dir as text, prefix as text, site-name as text, version-label as text, current-pages as number, current-decls as number returns text begin paragraph
+    value name-html is nil.std.markup::escape_text with content being mod.module-name
+    variable out as text is render-header with title being (name-html plus " API"), prefix being prefix, site-name being site-name, version-label being version-label
+    set out to out plus "<section class='part'>"
+    set out to out plus "<p class='lam-dim'><a href='" plus prefix plus "api/index.html'>&larr; api index</a></p>"
+    set out to out plus "<h1>" plus name-html plus "</h1>"
+    set out to out plus "<p class='lam-dim'>" plus formatted "{mod.count}" plus " public declaration(s)</p></section>"
+    set out to out plus "<section class='part'><h2>declarations</h2>"
+    variable index as number is 0
+    repeat while index is less than (the length of decls)
+        value d is decls at index
+        when d.module-name equals mod.module-name then
+            set out to out plus (render-decl with d being d)
+        end when
+        set index to index plus 1
+    end repeat
+    set out to out plus "</section>"
+    set out to out plus "<section class='part'><h2>versions</h2>"
+    set out to out plus (render-version-list with out-root being out-root, current-dir being current-dir, prefix being prefix, current-label being version-label, current-pages being current-pages, current-decls being current-decls)
+    set out to out plus "</section>"
+    set out to out plus (render-footer with site-name being site-name, version-label being version-label)
+    give out
+end paragraph
+
+
+!!! --- Assets --------------------------------------------------------------------
+
+public sync-assets receives root as text, out-root as text, mutable errors as array of text returns boolean begin paragraph
+    variable ok as boolean is yes
+    value assets-dir is combine with part1 being out-root, part2 being "assets"
+    evaluate ensure-directory with path being assets-dir, errors being errors
+    value exec-root is combine with part1 being root, part2 being ".execute"
+    value http-root is combine with part1 being exec-root, part2 being "djinn-http"
+    value web-root is combine with part1 being http-root, part2 being "web"
+    value public-root is combine with part1 being web-root, part2 being "public"
+    value public-assets is combine with part1 being public-root, part2 being "assets"
+    value source-path is combine with part1 being public-assets, part2 being "lambda.css"
+    value reading is read-text with path being source-path
+    consider reading
+        when Result.Ok holding css then begin block
+            value written is write-output with path being (combine with part1 being assets-dir, part2 being "lambda.css"), content being css, errors being errors
+            when not written then
+                set ok to no
+            end when
+        end block
+        when Result.Error holding why then begin block
+            append (formatted "cannot read Lambda stylesheet '{source-path}': {why}") to errors
+            set ok to no
+        end block
+    end consider
+    value doc-css-written is write-output with path being (combine with part1 being assets-dir, part2 being "doc.css"), content being (doc-css with nothing), errors being errors
+    when not doc-css-written then
+        set ok to no
+    end when
+    value search-js-written is write-output with path being (combine with part1 being assets-dir, part2 being "search.js"), content being (search-js with nothing), errors being errors
+    when not search-js-written then
+        set ok to no
+    end when
+    give ok
+end paragraph
+
+
+!!! --- Assembly ------------------------------------------------------------------
+
+public doc-source-files receives root as text, mutable errors as array of text returns array of text begin paragraph
+    value docs-root is combine with part1 being root, part2 being "docs"
+    give collect-files with root being docs-root, prefix being "", extensions being ["md", "markdown", "html", "htm", "nildata"], errors being errors
+end paragraph
+
+public api-source-root receives root as text returns text begin paragraph
+    value exec-root is combine with part1 being root, part2 being ".execute"
+    value djinn-root is combine with part1 being exec-root, part2 being "djinn"
+    value code-root is combine with part1 being djinn-root, part2 being "code"
+    give combine with part1 being code-root, part2 being "src"
+end paragraph
+
+public load-source-decls receives root as text, mutable errors as array of text returns array of api-decl begin paragraph
+    value src-root is api-source-root with root being root
+    value api-files is collect-files with root being src-root, prefix being "", extensions being ["matrix", "mat", "ny"], errors being errors
+    give scan-api with root being src-root, files being api-files, errors being errors
+end paragraph
+
+public check-site receives root as text, out-root as text, mutable deviations as array of text returns number begin paragraph
+    value project is load-project with root being root
+    when not (project.complaint equals "") then
+        append project.complaint to deviations
+        give (the length of deviations)
+    end when
+    value version-label is project.version
+    value current-dir is safe-version with raw being version-label
+    value version-dir is combine with part1 being out-root, part2 being current-dir
+    value api-dir is combine with part1 being version-dir, part2 being "api"
+    value manifest-path is combine with part1 being version-dir, part2 being "doc-manifest.nildata"
+    value leaf is load-manifest with path being manifest-path
+    when not (leaf.complaint equals "") then
+        append (formatted "no built documentation for {version-label}: {leaf.complaint}") to deviations
+        give (the length of deviations)
+    end when
+    value expected-schema is manifest-schema with nothing
+    when not (leaf.schema equals expected-schema) then
+        append (formatted "manifest schema is '{leaf.schema}', expected '{expected-schema}'") to deviations
+    end when
+    value doc-files is doc-source-files with root being root, errors being deviations
+    value expected-docs-digest is digest-text with raw being (docs-blob with root being root, files being doc-files)
+    when not (expected-docs-digest equals leaf.docs-digest) then
+        append "documentation sources changed since the last build (docsDigest differs)" to deviations
+    end when
+    value decls is load-source-decls with root being root, errors being deviations
+    value expected-api-digest is digest-text with raw being (api-blob with decls being decls)
+    when not (expected-api-digest equals leaf.api-digest) then
+        append "public API changed since the last build (apiDigest differs)" to deviations
+    end when
+    value pages is load-doc-pages with root being root, files being doc-files, errors being deviations
+    value modules is group-modules with decls being decls
+    when not (exists with path being (combine with part1 being version-dir, part2 being "index.html")) then
+        append "missing output file: index.html" to deviations
+    end when
+    when not (exists with path being (combine with part1 being api-dir, part2 being "index.html")) then
+        append "missing output file: api/index.html" to deviations
+    end when
+    variable page-index as number is 0
+    repeat while page-index is less than (the length of pages)
+        value page is pages at page-index
+        when not (exists with path being (combine with part1 being version-dir, part2 being page.slug)) then
+            append (formatted "missing output file: {page.slug}") to deviations
+        end when
+        set page-index to page-index plus 1
+    end repeat
+    variable module-index as number is 0
+    repeat while module-index is less than (the length of modules)
+        value mod is modules at module-index
+        when not (exists with path being (combine with part1 being api-dir, part2 being (mod.slug plus ".html"))) then
+            append (formatted "missing output file: api/{mod.slug}.html") to deviations
+        end when
+        set module-index to module-index plus 1
+    end repeat
+    give (the length of deviations)
+end paragraph
+
+public build-site receives root as text, out-root as text, mutable errors as array of text returns site-result begin paragraph
+    value project is load-project with root being root
+    variable project-name as text is project.name
+    variable version-label as text is project.version
+    value current-dir is safe-version with raw being version-label
+    value version-dir is combine with part1 being out-root, part2 being current-dir
+    value api-dir is combine with part1 being version-dir, part2 being "api"
+    evaluate ensure-directory with path being version-dir, errors being errors
+    evaluate ensure-directory with path being api-dir, errors being errors
+    evaluate sync-assets with root being root, out-root being out-root, errors being errors
+
+    value site-name is nil.std.markup::escape_text with content being project-name
+    value version-html is nil.std.markup::escape_text with content being version-label
+
+    value doc-files is doc-source-files with root being root, errors being errors
+    value pages is load-doc-pages with root being root, files being doc-files, errors being errors
+
+    value decls is load-source-decls with root being root, errors being errors
+    value modules is group-modules with decls being decls
+
+    variable site-blob as text is ""
+    variable page-index as number is 0
+    repeat while page-index is less than (the length of pages)
+        value page is pages at page-index
+        value page-html is render-doc-page with page being page, pages being pages, site-name being site-name, version-label being version-html
+        value target-path is combine with part1 being version-dir, part2 being page.slug
+        value target-parent is parent with path being target-path
+        when not (target-parent equals version-dir) then
+            evaluate ensure-directory with path being target-parent, errors being errors
+        end when
+        evaluate write-output with path being target-path, content being page-html, errors being errors
+        set site-blob to site-blob plus page-html
+        set page-index to page-index plus 1
+    end repeat
+
+    value api-index-html is render-api-index with modules being modules, out-root being out-root, current-dir being current-dir, page-count being (the length of pages), decl-count being (the length of decls), prefix being "../", site-name being site-name, version-label being version-html
+    evaluate write-output with path being (combine with part1 being api-dir, part2 being "index.html"), content being api-index-html, errors being errors
+    set site-blob to site-blob plus api-index-html
+
+    variable module-index as number is 0
+    repeat while module-index is less than (the length of modules)
+        value mod is modules at module-index
+        value module-html is render-module-page with mod being mod, decls being decls, out-root being out-root, current-dir being current-dir, prefix being "../", site-name being site-name, version-label being version-html, current-pages being (the length of pages), current-decls being (the length of decls)
+        evaluate write-output with path being (combine with part1 being api-dir, part2 being (mod.slug plus ".html")), content being module-html, errors being errors
+        set site-blob to site-blob plus module-html
+        set module-index to module-index plus 1
+    end repeat
+
+    value index-html is render-index with project being project, out-root being out-root, current-dir being current-dir, pages being pages, modules being modules, decl-count being (the length of decls), prefix being "", site-name being site-name, version-label being version-html
+    set site-blob to site-blob plus index-html
+    evaluate write-output with path being (combine with part1 being version-dir, part2 being "index.html"), content being index-html, errors being errors
+
+    value assets-dir is combine with part1 being out-root, part2 being "assets"
+    value search-index-text is build-search-index with pages being pages, decls being decls
+    evaluate write-output with path being (combine with part1 being assets-dir, part2 being "search-index.js"), content being search-index-text, errors being errors
+    set site-blob to site-blob plus search-index-text
+
+    value docs-digest is digest-text with raw being (docs-blob with root being root, files being doc-files)
+    value api-digest is digest-text with raw being (api-blob with decls being decls)
+    value site-digest is digest-text with raw being site-blob
+    value manifest-text is manifest-source with project being project-name, version being version-label, docs-digest being docs-digest, api-digest being api-digest, site-digest being site-digest, docs-count being (the length of doc-files), api-count being (the length of modules), pages being (the length of pages), declarations being (the length of decls)
+    evaluate write-output with path being (combine with part1 being version-dir, part2 being "doc-manifest.nildata"), content being manifest-text, errors being errors
+
+    give build site-result with
+        version being version-label, project being project-name, directory being version-dir,
+        docs-count being (the length of doc-files), api-count being (the length of modules),
+        pages being (the length of pages), declarations being (the length of decls),
+        docs-digest being docs-digest, api-digest being api-digest, site-digest being site-digest,
+        complaint being project.complaint
+end paragraph
+
+
+!!! --- CLI entry -----------------------------------------------------------------
+
+public doc-run returns number begin paragraph
+    variable out-root as text is ""
+    variable explicit-out as boolean is no
+    variable mode as text is "build"
+    value total as number is arg_count with nothing
+    variable index as number is 1
+    repeat while index is less than total
+        value given is arg with index being index
+        when (given equals "--help") or (given equals "-h") then
+            say "usage: djinn doc [build|check] [--out <dir>]"
+            say "  build   build the versioned documentation site and API reference"
+            say "  check   verify the built site matches the documentation sources and API"
+            say "  default output: .execute/djinn-void/doc"
+            give 0
+        end when
+        when given equals "check" then
+            set mode to "check"
+            set index to index plus 1
+            continue repeating
+        end when
+        when given equals "build" then
+            set mode to "build"
+            set index to index plus 1
+            continue repeating
+        end when
+        when given equals "--out" then
+            when (index plus 1) is less than total then
+                set out-root to arg with index being (index plus 1)
+                set explicit-out to yes
+                set index to index plus 2
+                continue repeating
+            end when
+            say "djinn doc: --out needs a directory"
+            give 1
+        end when
+        say formatted "djinn doc: unknown option '{given}'"
+        give 1
+    end repeat
+
+    value root is find-project-root with nothing
+    when root equals "" then
+        say "djinn: no .execute/ found in this directory or any parent"
+        say "djinn: run ./setup.sh first, or run from inside a managed project"
+        give 3
+    end when
+    when not explicit-out then
+        set out-root to combine with part1 being (void-path with root being root), part2 being "doc"
+    end when
+
+    when mode equals "check" then
+        variable deviations as array of text is []
+        value count as number is check-site with root being root, out-root being out-root, deviations being deviations
+        when count equals 0 then
+            value checked is load-project with root being root
+            say formatted "djinn doc check: up to date ({checked.name} {checked.version})"
+            give 0
+        end when
+        say formatted "djinn doc check: {count} deviation(s) found"
+        variable d as number is 0
+        repeat while d is less than (the length of deviations)
+            value line is deviations at d
+            say formatted "  - {line}"
+            set d to d plus 1
+        end repeat
+        say "djinn doc check: run 'djinn doc' to rebuild"
+        give 2
+    end when
+
+    variable errors as array of text is []
+    value result is build-site with root being root, out-root being out-root, errors being errors
+    variable error-count as number is the length of errors
+    variable e as number is 0
+    repeat while e is less than error-count
+        value complaint-line is errors at e
+        say formatted "djinn doc: {complaint-line}"
+        set e to e plus 1
+    end repeat
+    when not (result.complaint equals "") then
+        say formatted "djinn doc: {result.complaint}"
+        give 1
+    end when
+    say formatted "djinn doc: {result.project} {result.version}"
+    say formatted "  documents: {result.pages} page(s), {result.docs-count} source file(s)"
+    say formatted "  api: {result.api-count} module(s), {result.declarations} declaration(s)"
+    say formatted "  output: {result.directory}"
+    when error-count is greater than 0 then
+        give 1
+    end when
+    give 0
+end paragraph

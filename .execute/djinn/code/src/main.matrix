@@ -18,6 +18,7 @@ read djinn.seal
 read djinn.vault
 read djinn.warehouse
 read djinn.graph
+read djinn.doc.site
 
 main returns number begin paragraph
     variable command as text is ""
@@ -62,6 +63,9 @@ main returns number begin paragraph
     when command equals "graph" then
         set outcome to "graph"
     end when
+    when command equals "doc" then
+        set outcome to "doc"
+    end when
 
     variable result as number is 0
     switch outcome
@@ -91,6 +95,9 @@ main returns number begin paragraph
             stop switching
         case "graph" then
             set result to graph-run with nothing
+            stop switching
+        case "doc" then
+            set result to doc-run with nothing
             stop switching
         otherwise
             evaluate cli-unknown with name being command

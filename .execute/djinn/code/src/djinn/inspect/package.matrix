@@ -42,64 +42,82 @@ public check-corp-docs receives root as text, found as array of text returns arr
     when not (directory-exists with path being docs) then
         give found
     end when
-    variable names as Result is directory-names with path being docs
-    when names.is_ok with nothing then
-        value listed is (names.unwrap with nothing)
-        variable count as number is vec-length with listed
-        variable index as number is 0
-        repeat while index is less than count
-            value item is vec-get with listed, index
-            consider item
-                when Option.Some holding name then begin block
-                    variable hoard_copy as text is combine with part1 being hoard, part2 being name
-                    variable project_copy as text is combine with part1 being docs, part2 being name
-                    when exists with path being hoard_copy then
-                        variable theirs as Result is read-text with path being hoard_copy
-                        variable ours as Result is read-text with path being project_copy
-                        when theirs.is_ok with nothing and ours.is_ok with nothing then
-                            when not ((theirs.unwrap with nothing) equals (ours.unwrap with nothing)) then
-                                append (deviation with area being formatted "docs/{name}", problem being "differs from the hoard copy; hoard wins") to found
-                            end when
+    value names is directory-names with path being docs
+    consider names
+        when Result.Ok holding listed then begin block
+            variable count as number is vec-length with listed
+            variable index as number is 0
+            repeat while index is less than count
+                value item is vec-get with listed, index
+                consider item
+                    when Option.Some holding name then begin block
+                        variable hoard_copy as text is combine with part1 being hoard, part2 being name
+                        variable project_copy as text is combine with part1 being docs, part2 being name
+                        when exists with path being hoard_copy then
+                            consider (read-text with path being hoard_copy)
+                                when Result.Ok holding theirs then begin block
+                                    consider (read-text with path being project_copy)
+                                        when Result.Ok holding ours then begin block
+                                            when not (theirs equals ours) then
+                                                append (deviation with area being formatted "docs/{name}", problem being "differs from the hoard copy; hoard wins") to found
+                                            end when
+                                        end block
+                                        when Result.Error holding why then begin block
+                                            variable unused as number is 0
+                                        end block
+                                    end consider
+                                end block
+                                when Result.Error holding why then begin block
+                                    variable unused as number is 0
+                                end block
+                            end consider
                         end when
-                    end when
-                end block
-                otherwise begin block
-                    !!! vec-get ran past the end, which the loop bound already
-                    !!! prevents.  Nothing to report rather than a deviation:
-                    !!! inventing one would make `inspect` lie about the tree.
-                    variable unused as number is 0
-                end block
-            end consider
-            set index to index plus 1
-        end repeat
-    end when
+                    end block
+                    otherwise begin block
+                        !!! vec-get ran past the end, which the loop bound already
+                        !!! prevents.  Nothing to report rather than a deviation:
+                        !!! inventing one would make `inspect` lie about the tree.
+                        variable unused as number is 0
+                    end block
+                end consider
+                set index to index plus 1
+            end repeat
+        end block
+        when Result.Error holding why then begin block
+            variable unused as number is 0
+        end block
+    end consider
     give found
 end paragraph
 
 !!! Lowercase file names are house style, set by the owner.  An uppercase
 !!! license or readme is a deviation.
 public check-lowercase-names receives root as text, found as array of text returns array of text begin paragraph
-    variable entries as Result is directory-names with path being root
-    when entries.is_ok with nothing then
-        value listed is (entries.unwrap with nothing)
-        variable count as number is vec-length with listed
-        variable index as number is 0
-        repeat while index is less than count
-            value item is vec-get with listed, index
-            consider item
-                when Option.Some holding name then begin block
-                    when not (name equals (to_lower with s being name)) then
-                        append (deviation with area being "root", problem being formatted "uppercase file name '{name}'; house style is lowercase") to found
-                    end when
-                end block
-                otherwise begin block
-                    !!! Past the end, which the loop bound already prevents.
-                    variable unused as number is 0
-                end block
-            end consider
-            set index to index plus 1
-        end repeat
-    end when
+    value entries is directory-names with path being root
+    consider entries
+        when Result.Ok holding listed then begin block
+            variable count as number is vec-length with listed
+            variable index as number is 0
+            repeat while index is less than count
+                value item is vec-get with listed, index
+                consider item
+                    when Option.Some holding name then begin block
+                        when not (name equals (to_lower with s being name)) then
+                            append (deviation with area being "root", problem being formatted "uppercase file name '{name}'; house style is lowercase") to found
+                        end when
+                    end block
+                    otherwise begin block
+                        !!! Past the end, which the loop bound already prevents.
+                        variable unused as number is 0
+                    end block
+                end consider
+                set index to index plus 1
+            end repeat
+        end block
+        when Result.Error holding why then begin block
+            variable unused as number is 0
+        end block
+    end consider
     give found
 end paragraph
 
@@ -111,15 +129,17 @@ public check-copyright receives root as text, found as array of text returns arr
         append (deviation with area being "license", problem being "no license file at the project root") to found
         give found
     end when
-    variable content as Result is read-text with path being license_path
-    when not content.is_ok with nothing then
-        append (deviation with area being "license", problem being "license cannot be read") to found
-        give found
-    end when
-    variable body as text is (content.unwrap with nothing)
-    when not (contains with s being body, needle being "Execute Software") then
-        append (deviation with area being "license", problem being "license does not name Execute Software") to found
-    end when
+    variable content is read-text with path being license_path
+    consider content
+        when Result.Ok holding body then begin block
+            when not (contains with s being body, needle being "Execute Software") then
+                append (deviation with area being "license", problem being "license does not name Execute Software") to found
+            end when
+        end block
+        when Result.Error holding why then begin block
+            append (deviation with area being "license", problem being "license cannot be read") to found
+        end block
+    end consider
     give found
 end paragraph
 
@@ -131,27 +151,31 @@ public check-warehouse receives root as text, found as array of text returns arr
         append (deviation with area being "warehouse", problem being "the warehouse directory is missing") to found
         give found
     end when
-    variable entries as Result is directory-names with path being warehouse
-    when entries.is_ok with nothing then
-        value listed is (entries.unwrap with nothing)
-        variable count as number is vec-length with listed
-        variable index as number is 0
-        repeat while index is less than count
-            value item is vec-get with listed, index
-            consider item
-                when Option.Some holding name then begin block
-                    when ends_with with path being name, suffix being ".json" then
-                        append (deviation with area being "warehouse", problem being formatted "'{name}' is plaintext in the warehouse; the warehouse is sealed") to found
-                    end when
-                end block
-                otherwise begin block
-                    !!! Past the end, which the loop bound already prevents.
-                    variable unused as number is 0
-                end block
-            end consider
-            set index to index plus 1
-        end repeat
-    end when
+    value entries is directory-names with path being warehouse
+    consider entries
+        when Result.Ok holding listed then begin block
+            variable count as number is vec-length with listed
+            variable index as number is 0
+            repeat while index is less than count
+                value item is vec-get with listed, index
+                consider item
+                    when Option.Some holding name then begin block
+                        when ends_with with path being name, suffix being ".json" then
+                            append (deviation with area being "warehouse", problem being formatted "'{name}' is plaintext in the warehouse; the warehouse is sealed") to found
+                        end when
+                    end block
+                    otherwise begin block
+                        !!! Past the end, which the loop bound already prevents.
+                        variable unused as number is 0
+                    end block
+                end consider
+                set index to index plus 1
+            end repeat
+        end block
+        when Result.Error holding why then begin block
+            variable unused as number is 0
+        end block
+    end consider
     give found
 end paragraph
 
@@ -187,6 +211,7 @@ public inspect-run returns number begin paragraph
     variable index as number is 0
     repeat while index is less than count
         say formatted "  - {found at index}"
+        set index to index plus 1
     end repeat
     say "djinn inspect: run 'djinn format' to reconcile (hoard wins)"
     give 2

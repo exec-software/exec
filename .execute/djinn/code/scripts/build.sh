@@ -14,24 +14,79 @@ script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
 code_dir="$(cd -- "$script_dir/.." && pwd)"
 exec_dir="$(cd -- "$code_dir/../.." && pwd)"
 
-# SDK discovery: NIL_SDK, then the runtime toolchain, then the framework repo.
-if [ -n "${NIL_SDK:-}" ] && [ -d "$NIL_SDK" ]; then
-    sdk="$NIL_SDK"
-elif [ -d "$exec_dir/djinn-runtime/nil-sdk/bin" ]; then
-    sdk="$exec_dir/djinn-runtime/nil-sdk/bin"
-elif [ -d /home/nathan/Desktop/exec-nil-framework/sdk ]; then
-    sdk=/home/nathan/Desktop/exec-nil-framework/sdk
-else
-    printf 'build: no NIL SDK found.  Set NIL_SDK to an SDK directory.\n' >&2
+# SDK discovery, by CAPABILITY rather than by path existence — the same rule
+# install-runtime.sh applies.  A directory that merely exists is not an SDK:
+# the runtime toolchain is installed once and goes stale, and a stale nilstd
+# lacks functions the source calls (directory_names, directory_exists,
+# nil.std.markup::escape_text), so building against it fails with confusing
+# "undefined identifier" errors that point at the source rather than the SDK.
+#
+# Two SDK layouts are understood, because the framework ships both:
+#   - a flat SDK:        <root>/nilcompiler, <root>/nilstd        (the packaged snapshot)
+#   - the framework tree: <root>/build/bin/nilcompiler, <root>/nilstd/src  (the live source)
+# The packaged snapshots lag the live source — no snapshot carries both the
+# directory functions and nil.std.markup that djinn's doc feature calls — so the
+# framework tree is a first-class candidate, not a fallback of last resort.
+#
+# Each candidate is resolved to a compiler and a stdlib directory, both checked
+# for the functions this tool actually calls, and the first capable one wins.
+resolve_sdk() {
+    _root="$1"
+    # Flat SDK layout.  -f guards against a directory of the same name (the
+    # framework repo has a nilcompiler/ source directory at its root, and -x is
+    # true for a traversable directory).
+    if [ -f "$_root/nilcompiler" ] && [ -x "$_root/nilcompiler" ] && [ -d "$_root/nilstd" ]; then
+        compiler="$_root/nilcompiler"
+        stdlib="$_root/nilstd"
+        return 0
+    fi
+    # Framework source-tree layout.
+    if [ -f "$_root/build/bin/nilcompiler" ] && [ -x "$_root/build/bin/nilcompiler" ] && [ -d "$_root/nilstd/src" ]; then
+        compiler="$_root/build/bin/nilcompiler"
+        stdlib="$_root/nilstd/src"
+        return 0
+    fi
+    return 1
+}
+
+# Does this stdlib carry the functions djinn's own source calls?  A stale nilstd
+# that lacks these is the failure mode this check exists to catch; it is not a
+# general capability audit (read_rooted_snapshot and from_bytes are nil-web's
+# concern, installed by install-runtime.sh, not djinn's).
+stdlib_is_capable() {
+    grep -rqs "pub fn directory_names" "$1" || return 1
+    grep -rqs "pub fn directory_exists" "$1" || return 1
+    grep -rqs "pub fn escape_text" "$1" || return 1
+    return 0
+}
+
+compiler=""
+stdlib=""
+for candidate in \
+    "${NIL_SDK:-}" \
+    "$exec_dir/djinn-runtime/nil-sdk/bin" \
+    /home/nathan/Desktop/exec-nil-framework/sdk \
+    /home/nathan/Desktop/exec-nil-framework
+do
+    [ -n "$candidate" ] && [ -d "$candidate" ] || continue
+    if resolve_sdk "$candidate" && stdlib_is_capable "$stdlib"; then
+        break
+    fi
+    compiler=""
+    stdlib=""
+done
+
+if [ -z "$compiler" ] || [ -z "$stdlib" ]; then
+    printf 'build: no capable NIL SDK found (need nilcompiler and a nilstd with directory_names, directory_exists and nil.std.markup::escape_text).  Set NIL_SDK, or run scripts/install-runtime.sh.\n' >&2
     exit 2
 fi
 
-printf '  ..   building djinn with nilbuild (sdk: %s)\n' "$sdk"
+printf '  ..   building djinn with nilbuild (compiler: %s)\n' "$compiler"
 mkdir -p "$code_dir/build"
 
 # The bundle: nilcompiler embeds the bytecode and the interpreter, which is
 # the shape that runs anywhere the SDK runs and carries dir.* support.
-NIL_STRICT_BOUNDS=1 "$sdk/nilcompiler" -I "$sdk/nilstd" -I "$code_dir/src" \
+NIL_STRICT_BOUNDS=1 "$compiler" -I "$stdlib" -I "$code_dir/src" \
     "$code_dir/src/main.matrix" -o "$code_dir/build/djinn" >/dev/null
 
 # Install the passing build where the pipeline expects the tool.

@@ -1,0 +1,657 @@
+!!! djinn.doc.markdown — a small, deliberate Markdown renderer for project docs.
+!!!
+!!! It covers the constructs the corp documents actually use: headings, fenced
+!!! code, paragraphs, lists, blockquotes, rules, pipe tables, links, images,
+!!! inline code, strong and emphasis. Raw HTML lines pass through untouched
+!!! because the docs tree is trusted source; every text value taken from a
+!!! document is escaped for its HTML context.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.doc.markdown
+
+read everything from nil.std.system
+read everything from nil.std.text
+read everything from nil.std.collections
+read everything from nil.std.core
+read nil.std.markup
+
+
+!!! --- Small helpers -----------------------------------------------------------
+
+line-at receives lines as vec of text, index as number returns text begin paragraph
+    value got is vec-get with lines, index
+    consider got
+        when Option.Some holding line then give line
+        otherwise give ""
+    end consider
+end paragraph
+
+escaped-span receives raw as text, start as number, finish as number returns text begin paragraph
+    when finish is at most start then
+        give ""
+    end when
+    value piece is substring with s being raw, start being start, length being (finish minus start)
+    give nil.std.markup::escape_text with content being piece
+end paragraph
+
+is-word-byte receives code as number returns boolean begin paragraph
+    when (code is at least 48) and (code is at most 57) then give true end when
+    when (code is at least 65) and (code is at most 90) then give true end when
+    when (code is at least 97) and (code is at most 122) then give true end when
+    when code equals 95 then give true end when
+    give false
+end paragraph
+
+is-blank receives line as text returns boolean begin paragraph
+    value trimmed is trim with s being line
+    give trimmed equals ""
+end paragraph
+
+is-fence-line receives trimmed as text returns boolean begin paragraph
+    when nil.std.text::starts_with with s being trimmed, prefix being "```" then give true end when
+    when nil.std.text::starts_with with s being trimmed, prefix being "~~~" then give true end when
+    give false
+end paragraph
+
+heading-level receives trimmed as text returns number begin paragraph
+    value size as number is nil.std.text::length with s being trimmed
+    variable count as number is 0
+    repeat while count is less than size and count is less than 6
+        value code is nil.std.text::byte_at with s being trimmed, index being count
+        when not (code equals 35) then
+            stop repeating
+        end when
+        set count to count plus 1
+    end repeat
+    when count equals 0 then
+        give 0
+    end when
+    when count is at least size then
+        give count
+    end when
+    value after is nil.std.text::byte_at with s being trimmed, index being count
+    when after equals 32 then
+        give count
+    end when
+    when after equals 9 then
+        give count
+    end when
+    give 0
+end paragraph
+
+heading-text receives trimmed as text returns text begin paragraph
+    value level is heading-level with trimmed being trimmed
+    variable start as number is level
+    value size as number is nil.std.text::length with s being trimmed
+    when start is less than size then
+        value after is nil.std.text::byte_at with s being trimmed, index being start
+        when after equals 32 or after equals 9 then
+            set start to start plus 1
+        end when
+    end when
+    give trim with s being (substring with s being trimmed, start being start, length being (size minus start))
+end paragraph
+
+is-hr receives trimmed as text returns boolean begin paragraph
+    when trimmed equals "---" then give true end when
+    when trimmed equals "***" then give true end when
+    when trimmed equals "___" then give true end when
+    give false
+end paragraph
+
+is-unordered-line receives trimmed as text returns boolean begin paragraph
+    when nil.std.text::starts_with with s being trimmed, prefix being "- " then give true end when
+    when nil.std.text::starts_with with s being trimmed, prefix being "* " then give true end when
+    when nil.std.text::starts_with with s being trimmed, prefix being "+ " then give true end when
+    give false
+end paragraph
+
+ordered-marker-length receives trimmed as text returns number begin paragraph
+    value size as number is nil.std.text::length with s being trimmed
+    variable index as number is 0
+    repeat while index is less than size
+        value code is nil.std.text::byte_at with s being trimmed, index being index
+        when not ((code is at least 48) and (code is at most 57)) then
+            stop repeating
+        end when
+        set index to index plus 1
+    end repeat
+    when index equals 0 then
+        give 0
+    end when
+    when (index plus 1) is at least size then
+        give 0
+    end when
+    value dot is nil.std.text::byte_at with s being trimmed, index being index
+    value space is nil.std.text::byte_at with s being trimmed, index being (index plus 1)
+    when dot equals 46 and (space equals 32 or space equals 9) then
+        give index plus 2
+    end when
+    give 0
+end paragraph
+
+is-table-separator receives line as text returns boolean begin paragraph
+    value trimmed is trim with s being line
+    value size as number is nil.std.text::length with s being trimmed
+    variable index as number is 0
+    variable dashes as number is 0
+    variable pipes as number is 0
+    repeat while index is less than size
+        value code is nil.std.text::byte_at with s being trimmed, index being index
+        when code equals 45 then
+            set dashes to dashes plus 1
+        end when
+        when code equals 124 then
+            set pipes to pipes plus 1
+        end when
+        when not (code equals 45 or code equals 124 or code equals 58 or code equals 32 or code equals 9) then
+            give false
+        end when
+        set index to index plus 1
+    end repeat
+    give dashes is greater than 0 and pipes is greater than 0
+end paragraph
+
+table-begins-at receives lines as vec of text, index as number returns boolean begin paragraph
+    value total is vec-length with lines
+    when (index plus 1) is at least total then
+        give false
+    end when
+    value current is line-at with lines being lines, index being index
+    value trimmed-current is trim with s being current
+    when not (contains with s being trimmed-current, needle being "|") then
+        give false
+    end when
+    value following is line-at with lines being lines, index being (index plus 1)
+    give is-table-separator with line being following
+end paragraph
+
+table-cells receives line as text returns array of text begin paragraph
+    variable out as array of text is []
+    value pieces is split with s being line, delimiter being "|"
+    value count as number is vec-length with pieces
+    variable index as number is 0
+    repeat while index is less than count
+        value item is vec-get with pieces, index
+        consider item
+            when Option.Some holding cell then begin block
+                value cleaned is trim with s being cell
+                when not ((index equals 0 and cleaned equals "") or ((index equals (count minus 1)) and cleaned equals "")) then
+                    append cleaned to out
+                end when
+            end block
+            otherwise begin block
+                variable unused as number is 0
+            end block
+        end consider
+        set index to index plus 1
+    end repeat
+    give out
+end paragraph
+
+cells-html receives cells as array of text, tag as text returns text begin paragraph
+    variable out as text is ""
+    variable index as number is 0
+    repeat while index is less than (the length of cells)
+        value cell is cells at index
+        set out to out plus "<" plus tag plus ">" plus (render-inline with raw being cell) plus "</" plus tag plus ">"
+        set index to index plus 1
+    end repeat
+    give out
+end paragraph
+
+
+!!! --- Inline ------------------------------------------------------------------
+
+transform-url receives raw as text returns text begin paragraph
+    value trimmed is trim with s being raw
+    value size as number is nil.std.text::length with s being trimmed
+    when size is greater than 3 then
+        when nil.std.text::ends_with with s being trimmed, suffix being ".md" then
+            give (substring with s being trimmed, start being 0, length being (size minus 3)) plus ".html"
+        end when
+    end when
+    when size is greater than 9 then
+        when nil.std.text::ends_with with s being trimmed, suffix being ".markdown" then
+            give (substring with s being trimmed, start being 0, length being (size minus 9)) plus ".html"
+        end when
+    end when
+    give trimmed
+end paragraph
+
+markdown-asis receives raw as text returns text begin paragraph
+    value with-backs is replace with s being raw, old-value being "**", new-value being ""
+    value with-stars is replace with s being with-backs, old-value being "*", new-value being ""
+    value with-ticks is replace with s being with-stars, old-value being "`", new-value being ""
+    value with-unders is replace with s being with-ticks, old-value being "__", new-value being ""
+    give with-unders
+end paragraph
+
+public render-inline receives raw as text returns text begin paragraph
+    variable out as text is ""
+    variable plain as number is 0
+    variable i as number is 0
+    value n as number is nil.std.text::length with s being raw
+    repeat while i is less than n
+        value code is nil.std.text::byte_at with s being raw, index being i
+        variable handled as boolean is no
+
+        !!! Backslash escapes Markdown punctuation, and only punctuation.  A
+        !!! Windows path in prose keeps its backslashes.
+        when (not handled) and code equals 92 and ((i plus 1) is less than n) then
+            value following-code is nil.std.text::byte_at with s being raw, index being (i plus 1)
+            when following-code equals 42 or following-code equals 95 or following-code equals 96 or following-code equals 91 or following-code equals 93 or following-code equals 40 or following-code equals 41 or following-code equals 35 or following-code equals 33 then
+                set out to out plus (escaped-span with raw being raw, start being plain, finish being i)
+                set out to out plus (escaped-span with raw being raw, start being (i plus 1), finish being (i plus 2))
+                set i to i plus 2
+                set plain to i
+                set handled to yes
+            end when
+        end when
+
+        !!! Inline code.
+        when (not handled) and code equals 96 then
+            value close is index_of_from with s being raw, needle being "`", start being (i plus 1)
+            when close is at least 0 then
+                set out to out plus (escaped-span with raw being raw, start being plain, finish being i)
+                set out to out plus "<code>" plus (escaped-span with raw being raw, start being (i plus 1), finish being close) plus "</code>"
+                set i to close plus 1
+                set plain to i
+                set handled to yes
+            end when
+        end when
+
+        !!! Image before link, since ![ shares the opening bracket.
+        when (not handled) and code equals 33 and ((i plus 1) is less than n) then
+            value next-code is nil.std.text::byte_at with s being raw, index being (i plus 1)
+            when next-code equals 91 then
+                value bracket is index_of_from with s being raw, needle being "](", start being (i plus 2)
+                when bracket is at least 0 then
+                    value closing is index_of_from with s being raw, needle being ")", start being (bracket plus 2)
+                    when closing is at least 0 then
+                        value alt-text is substring with s being raw, start being (i plus 2), length being (bracket minus i minus 2)
+                        value raw-url is substring with s being raw, start being (bracket plus 2), length being (closing minus bracket minus 2)
+                        value url-address is transform-url with raw being raw-url
+                        set out to out plus (escaped-span with raw being raw, start being plain, finish being i)
+                        set out to out plus "<img src='" plus (nil.std.markup::escape_url with content being url-address) plus "' alt='" plus (nil.std.markup::escape_attribute with content being alt-text) plus "' loading='lazy'>"
+                        set i to closing plus 1
+                        set plain to i
+                        set handled to yes
+                    end when
+                end when
+            end when
+        end when
+
+        !!! Link.
+        when (not handled) and code equals 91 then
+            value bracket is index_of_from with s being raw, needle being "](", start being (i plus 1)
+            when bracket is at least 0 then
+                value closing is index_of_from with s being raw, needle being ")", start being (bracket plus 2)
+                when closing is at least 0 then
+                    value label-text is substring with s being raw, start being (i plus 1), length being (bracket minus i minus 1)
+                    value raw-url is substring with s being raw, start being (bracket plus 2), length being (closing minus bracket minus 2)
+                    value url-address is transform-url with raw being raw-url
+                    set out to out plus (escaped-span with raw being raw, start being plain, finish being i)
+                    set out to out plus "<a href='" plus (nil.std.markup::escape_url with content being url-address) plus "'>" plus (nil.std.markup::escape_text with content being label-text) plus "</a>"
+                    set i to closing plus 1
+                    set plain to i
+                    set handled to yes
+                end when
+            end when
+        end when
+
+        !!! Strong.
+        when (not handled) and code equals 42 and ((i plus 1) is less than n) then
+            value next-code is nil.std.text::byte_at with s being raw, index being (i plus 1)
+            when next-code equals 42 then
+                value close is index_of_from with s being raw, needle being "**", start being (i plus 2)
+                when close is at least 0 then
+                    set out to out plus (escaped-span with raw being raw, start being plain, finish being i)
+                    set out to out plus "<strong>" plus (escaped-span with raw being raw, start being (i plus 2), finish being close) plus "</strong>"
+                    set i to close plus 2
+                    set plain to i
+                    set handled to yes
+                end when
+            end when
+        end when
+
+        !!! Emphasis with an asterisk.
+        when (not handled) and code equals 42 then
+            value after is nil.std.text::byte_at with s being raw, index being (i plus 1)
+            when not (after equals 32) and not (after equals 42) then
+                value close is index_of_from with s being raw, needle being "*", start being (i plus 1)
+                when close is greater than (i plus 1) then
+                    set out to out plus (escaped-span with raw being raw, start being plain, finish being i)
+                    set out to out plus "<em>" plus (escaped-span with raw being raw, start being (i plus 1), finish being close) plus "</em>"
+                    set i to close plus 1
+                    set plain to i
+                    set handled to yes
+                end when
+            end when
+        end when
+
+        !!! Emphasis with an underscore, only at word boundaries, so snake_case
+        !!! names in prose stay names.
+        when (not handled) and code equals 95 then
+            variable left-ok as boolean is yes
+            when i is greater than 0 then
+                value before-code is nil.std.text::byte_at with s being raw, index being (i minus 1)
+                when is-word-byte with code being before-code then
+                    set left-ok to no
+                end when
+            end when
+            when left-ok and ((i plus 1) is less than n) then
+                value after-code is nil.std.text::byte_at with s being raw, index being (i plus 1)
+                when after-code equals 32 or after-code equals 95 then
+                    set left-ok to no
+                end when
+            end when
+            when left-ok then
+                variable search-at as number is i plus 1
+                variable close as number is -1
+                repeat while search-at is less than n
+                    value candidate is index_of_from with s being raw, needle being "_", start being search-at
+                    when candidate is less than 0 then
+                        stop repeating
+                    end when
+                    variable right-ok as boolean is yes
+                    when (candidate plus 1) is less than n then
+                        value after-close is nil.std.text::byte_at with s being raw, index being (candidate plus 1)
+                        when is-word-byte with code being after-close then
+                            set right-ok to no
+                        end when
+                    end when
+                    when right-ok then
+                        set close to candidate
+                        stop repeating
+                    end when
+                    set search-at to candidate plus 1
+                end repeat
+                when close is greater than (i plus 1) then
+                    set out to out plus (escaped-span with raw being raw, start being plain, finish being i)
+                    set out to out plus "<em>" plus (escaped-span with raw being raw, start being (i plus 1), finish being close) plus "</em>"
+                    set i to close plus 1
+                    set plain to i
+                    set handled to yes
+                end when
+            end when
+        end when
+
+        when not handled then
+            set i to i plus 1
+        end when
+    end repeat
+    set out to out plus (escaped-span with raw being raw, start being plain, finish being n)
+    give out
+end paragraph
+
+
+!!! --- Slugs and titles ----------------------------------------------------------
+
+public slugify-text receives raw as text returns text begin paragraph
+    value lowered is to_lower with s being raw
+    value size as number is nil.std.text::length with s being lowered
+    variable index as number is 0
+    variable out as text is ""
+    variable last-dash as boolean is no
+    repeat while index is less than size
+        value code is nil.std.text::byte_at with s being lowered, index being index
+        value keep as boolean is ((code is at least 97) and (code is at most 122)) or ((code is at least 48) and (code is at most 57))
+        when keep then
+            value piece is substring with s being lowered, start being index, length being 1
+            set out to out plus piece
+            set last-dash to no
+        end when
+        when not keep then
+            when not last-dash and not (out equals "") then
+                set out to out plus "-"
+                set last-dash to yes
+            end when
+        end when
+        set index to index plus 1
+    end repeat
+    set out to nil.std.text::trim_chars with s being out, chars being "-"
+    when out equals "" then
+        give "section"
+    end when
+    give out
+end paragraph
+
+public markdown-title receives source as text, fallback as text returns text begin paragraph
+    value lines is split_lines with s being source
+    value total as number is vec-length with lines
+    variable index as number is 0
+    repeat while index is less than total
+        value line is line-at with lines being lines, index being index
+        value trimmed is trim with s being line
+        value level is heading-level with trimmed being trimmed
+        when level equals 1 then
+            value raw-title is heading-text with trimmed being trimmed
+            value cleaned is markdown-asis with raw being raw-title
+            when not (cleaned equals "") then
+                give cleaned
+            end when
+        end when
+        set index to index plus 1
+    end repeat
+    give fallback
+end paragraph
+
+public plain-excerpt receives source as text returns text begin paragraph
+    variable out as text is source
+    set out to replace with s being out, old-value being newline, new-value being " "
+    set out to replace with s being out, old-value being tab, new-value being " "
+    set out to replace with s being out, old-value being "```", new-value being " "
+    set out to replace with s being out, old-value being "~~~", new-value being " "
+    set out to replace with s being out, old-value being "`", new-value being ""
+    set out to replace with s being out, old-value being "**", new-value being ""
+    set out to replace with s being out, old-value being "*", new-value being ""
+    set out to replace with s being out, old-value being "#", new-value being ""
+    set out to replace with s being out, old-value being ">", new-value being ""
+    set out to trim with s being out
+    value size as number is nil.std.text::length with s being out
+    when size is greater than 180 then
+        give (substring with s being out, start being 0, length being 177) plus "..."
+    end when
+    give out
+end paragraph
+
+
+!!! --- Blocks --------------------------------------------------------------------
+
+private-flush receives out as text, para as text returns text begin paragraph
+    when para equals "" then
+        give out
+    end when
+    give out plus "<p>" plus (render-inline with raw being para) plus "</p>"
+end paragraph
+
+public render-markdown receives source as text returns text begin paragraph
+    value lines is split_lines with s being source
+    value total as number is vec-length with lines
+    variable index as number is 0
+    variable out as text is ""
+    variable para as text is ""
+
+    repeat while index is less than total
+        value line is line-at with lines being lines, index being index
+        value trimmed is trim with s being line
+        variable handled as boolean is no
+
+        !!! Blank line: finish the open para.
+        when trimmed equals "" then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            set index to index plus 1
+            set handled to yes
+        end when
+
+        !!! Fenced code.
+        when (not handled) and (is-fence-line with trimmed being trimmed) then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            value size-trimmed as number is nil.std.text::length with s being trimmed
+            value raw-lang is trim with s being (substring with s being trimmed, start being 3, length being (size-trimmed minus 3))
+            value lang is slugify-text with raw being raw-lang
+            variable code as text is ""
+            set index to index plus 1
+            variable closed as boolean is no
+            repeat while (index is less than total) and not closed
+                value inner-line is line-at with lines being lines, index being index
+                value inner-trim is trim with s being inner-line
+                when is-fence-line with trimmed being inner-trim then
+                    set closed to yes
+                    set index to index plus 1
+                end when
+                when not closed then
+                    set code to code plus inner-line plus newline
+                    set index to index plus 1
+                end when
+            end repeat
+            variable code-class as text is ""
+            when not (lang equals "section") then
+                set code-class to " class='language-" plus (nil.std.markup::escape_attribute with content being lang) plus "'"
+            end when
+            set out to out plus "<div class='code-block'><pre><code" plus code-class plus ">" plus (nil.std.markup::escape_text with content being code) plus "</code></pre></div>"
+            set handled to yes
+        end when
+
+        !!! Heading.
+        when (not handled) and ((heading-level with trimmed being trimmed) is greater than 0) then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            value level is heading-level with trimmed being trimmed
+            value heading-body is heading-text with trimmed being trimmed
+            value anchor is slugify-text with raw being heading-body
+            value anchor-attr is nil.std.markup::escape_attribute with content being anchor
+            set out to out plus formatted "<h{level} id='{anchor-attr}'>" plus (render-inline with raw being heading-body) plus formatted "</h{level}>"
+            set index to index plus 1
+            set handled to yes
+        end when
+
+        !!! Horizontal rule.
+        when (not handled) and (is-hr with trimmed being trimmed) then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            set out to out plus "<hr>"
+            set index to index plus 1
+            set handled to yes
+        end when
+
+        !!! Pipe table.
+        when (not handled) and (table-begins-at with lines being lines, index being index) then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            value header-cells is table-cells with line being trimmed
+            variable table-html as text is "<table class='doc-table'><thead><tr>" plus (cells-html with cells being header-cells, tag being "th") plus "</tr></thead><tbody>"
+            set index to index plus 2
+            repeat while index is less than total
+                value row-line is line-at with lines being lines, index being index
+                value row-trim is trim with s being row-line
+                when row-trim equals "" then
+                    stop repeating
+                end when
+                when not (contains with s being row-trim, needle being "|") then
+                    stop repeating
+                end when
+                value row-cells is table-cells with line being row-trim
+                set table-html to table-html plus "<tr>" plus (cells-html with cells being row-cells, tag being "td") plus "</tr>"
+                set index to index plus 1
+            end repeat
+            set table-html to table-html plus "</tbody></table>"
+            set out to out plus table-html
+            set handled to yes
+        end when
+
+        !!! Blockquote.
+        when (not handled) and (nil.std.text::starts_with with s being trimmed, prefix being ">") then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            variable quoted as text is ""
+            repeat while index is less than total
+                value quote-line is line-at with lines being lines, index being index
+                value quote-trim is trim with s being quote-line
+                when not (nil.std.text::starts_with with s being quote-trim, prefix being ">") then
+                    stop repeating
+                end when
+                value quote-size as number is nil.std.text::length with s being quote-trim
+                value inner is trim with s being (substring with s being quote-trim, start being 1, length being (quote-size minus 1))
+                when not (quoted equals "") then
+                    when not (inner equals "") then
+                        set quoted to quoted plus " "
+                    end when
+                end when
+                set quoted to quoted plus inner
+                set index to index plus 1
+            end repeat
+            set out to out plus "<blockquote><p>" plus (render-inline with raw being quoted) plus "</p></blockquote>"
+            set handled to yes
+        end when
+
+        !!! Unordered list.
+        when (not handled) and (is-unordered-line with trimmed being trimmed) then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            variable list-html as text is "<ul class='doc-list'>"
+            repeat while index is less than total
+                value item-line is line-at with lines being lines, index being index
+                value item-trim is trim with s being item-line
+                when not (is-unordered-line with trimmed being item-trim) then
+                    stop repeating
+                end when
+                value item-size as number is nil.std.text::length with s being item-trim
+                value item-text is trim with s being (substring with s being item-trim, start being 2, length being (item-size minus 2))
+                set list-html to list-html plus "<li>" plus (render-inline with raw being item-text) plus "</li>"
+                set index to index plus 1
+            end repeat
+            set list-html to list-html plus "</ul>"
+            set out to out plus list-html
+            set handled to yes
+        end when
+
+        !!! Ordered list.
+        when (not handled) and ((ordered-marker-length with trimmed being trimmed) is greater than 0) then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            variable list-html as text is "<ol class='doc-list'>"
+            repeat while index is less than total
+                value item-line is line-at with lines being lines, index being index
+                value item-trim is trim with s being item-line
+                value marker-len is ordered-marker-length with trimmed being item-trim
+                when marker-len is at most 0 then
+                    stop repeating
+                end when
+                value item-size as number is nil.std.text::length with s being item-trim
+                value item-text is trim with s being (substring with s being item-trim, start being marker-len, length being (item-size minus marker-len))
+                set list-html to list-html plus "<li>" plus (render-inline with raw being item-text) plus "</li>"
+                set index to index plus 1
+            end repeat
+            set list-html to list-html plus "</ol>"
+            set out to out plus list-html
+            set handled to yes
+        end when
+
+        !!! A raw HTML line passes through.
+        when (not handled) and (nil.std.text::starts_with with s being trimmed, prefix being "<") then
+            set out to private-flush with out being out, para being para
+            set para to ""
+            set out to out plus line
+            set index to index plus 1
+            set handled to yes
+        end when
+
+        !!! Ordinary para text.
+        when not handled then
+            when not (para equals "") then
+                set para to para plus " "
+            end when
+            set para to para plus trimmed
+            set index to index plus 1
+            set handled to yes
+        end when
+    end repeat
+
+    set out to private-flush with out being out, para being para
+    give out
+end paragraph

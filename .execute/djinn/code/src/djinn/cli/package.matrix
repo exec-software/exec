@@ -21,6 +21,7 @@ public cli-help returns number begin paragraph
     say "  vault                  inspect and manage the sealed vault"
     say "  warehouse              manage the warehouse Enigma databases"
     say "  graph                  the project code graph (census, index, sync, explore)"
+    say "  doc                    build the versioned documentation site and API reference"
     say ""
     say "options:"
     say "  --json                 machine-readable output for CI"
