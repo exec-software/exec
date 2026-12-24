@@ -19,10 +19,12 @@ secrets.nildata
 .djinn/vault/*.unsealed
 .djinn/vault/key
 
-# The managed pipeline.  The committed parts of .execute are the hoard (the
-# gospel), the djinn working folder's readme, and the runtime's committed
-# skeleton.  Generated areas are reproducible and never committed.
-/.execute/djinn-void/
+# The managed pipeline.  The djinn-* areas ship with the repo, each carrying a
+# placeholder keep file; their *contents* are reproducible or transient and are
+# never committed.  setup.sh verifies the folders exist — it does not create
+# them — so the keep file must survive a clone.
+/.execute/djinn-void/*
+!/.execute/djinn-void/.gitkeep
 /.execute/djinn-runtime/audits/*
 !/.execute/djinn-runtime/audits/.gitkeep
 /.execute/djinn-runtime/logs/*
@@ -34,7 +36,14 @@ secrets.nildata
 !/.execute/djinn-templates/.gitkeep
 /.execute/djinn-licensing/*
 !/.execute/djinn-licensing/.gitkeep
+/.execute/djinn-archive/*
+!/.execute/djinn-archive/.gitkeep
+/.execute/djinn-api/*
+!/.execute/djinn-api/readme.md
 /.execute/djinn.exe
+
+# Ny crash artifacts are diagnostic noise, never committed.
+*.nycrash
 
 # Legacy ignore names from the pre-restructure layout.
 .djinn/

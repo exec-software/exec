@@ -53,14 +53,16 @@ note()  { if [ "$debug_mode" = yes ]; then printf '  [debug] %s\n' "$1"; fi; }
 printf '\nExecute bootstrap — %s\n' "$(basename -- "$root")"
 printf -- '------------------------------------------------\n'
 
-# 1. The runtime areas.  Idempotent: an existing project keeps its audits,
-#    warehouse and licensing untouched.
-for area in djinn-runtime/audits djinn-runtime/logs djinn-runtime/warehouse \
-            djinn-void djinn-templates djinn-licensing; do
-    if mkdir -p -- "$exec_dir/$area" 2>/dev/null; then
+# 1. The runtime areas ship with the repo, each carrying a placeholder keep
+#    file — they are NOT generated here.  Setup only verifies they exist, and
+#    says so honestly when one is missing.  (djinn-hoard and djinn-runtime are
+#    checked below / are real content, not placeholders.)
+for area in djinn-void djinn-templates djinn-licensing djinn-api djinn-archive \
+            djinn-runtime/audits djinn-runtime/logs djinn-runtime/warehouse; do
+    if [ -d "$exec_dir/$area" ]; then
         ok "runtime area .execute/$area"
     else
-        fail "could not create .execute/$area"
+        fail "runtime area .execute/$area is missing (ships with the repo — was it deleted?)"
     fi
 done
 
