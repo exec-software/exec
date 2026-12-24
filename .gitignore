@@ -19,25 +19,37 @@ secrets.nildata
 .djinn/vault/*.unsealed
 .djinn/vault/key
 
-# The managed pipeline: generated areas.  .execute/ is created by setup.sh
-# and is never committed; everything under it is reproducible from source.
+# The managed pipeline.  The committed parts of .execute are the hoard (the
+# gospel), the djinn working folder's readme, and the runtime's committed
+# skeleton.  Generated areas are reproducible and never committed.
+/.execute/djinn-void/
+/.execute/djinn-runtime/audits/*
+!/.execute/djinn-runtime/audits/.gitkeep
+/.execute/djinn-runtime/logs/*
+!/.execute/djinn-runtime/logs/.gitkeep
+/.execute/djinn-runtime/warehouse/*
+!/.execute/djinn-runtime/warehouse/.gitkeep
+/.execute/djinn-runtime/canon.nildata
+/.execute/djinn-templates/*
+!/.execute/djinn-templates/.gitkeep
+/.execute/djinn-licensing/*
+!/.execute/djinn-licensing/.gitkeep
+/.execute/djinn.exe
+
+# Legacy ignore names from the pre-restructure layout.
+.djinn/
 /.execute/source/
 /.execute/void/
 /.execute/runtime/
 /.execute/audits/
 /.execute/logs/
 /.execute/vault/
-!.execute/vault/.gitkeep
 /.execute/canon/
-
-# The djinn tool's own working areas under .execute/djinn.
+/.execute/hoard/
+/.execute/analysis/
+/.execute/pipeline/
 /.execute/djinn/code/
-/.execute/djinn/auditing/
-/.execute/djinn/logs/*
-!.execute/djinn/logs/.gitkeep
-
-# Legacy ignore names from the pre-restructure layout.
-.djinn/
+/.execute/djinn/logs/
 
 # Project logs: keep the directory, drop the contents.
 logs/*
