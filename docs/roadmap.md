@@ -13,10 +13,12 @@ Last updated 2026-12-24.
 | The scaffold: canon, docs, hoard, the `djinn-*` areas | `setup.sh` verifies and reports |
 | `djinn.an` builds and dispatches `paths`, `inspect`, `version` | built and run |
 | ADR 0002 — Goblin keeps Canticle's surface | `docs/adr/0002-goblin-keeps-canticles-surface.md` |
+| ADR 0005 — the warehouse root key lives in the vault, wrapped by a passphrase | `docs/adr/0005-the-warehouse-root-key-lives-in-the-vault.md`; unblocks the warehouse/seal/vault build-out |
 | **Goblin front end** — lexer, parser, tagged AST, canonical rendering | `exec-nil-framework/goblin`, 86 checks pass, tool runs on real files |
 | The dashboard's shared password, generated and sealed | `exec-corp-vault/documents/`, verifier reproduced by Matrix |
 | Goblin's standard and profile | `standards/languages/goblin.md`, `profiles/goblin.nildata`, both parse |
 | **Fixed: the project canon did not parse** | `in-source-debug` -> `inSourceDebug`; `nil.std.nildata::loads` now accepts it |
+| **`djinn doc`** — versioned documentation site and API reference | built and run: 9 doc pages, 16 modules, 147 declarations; `doc-manifest.nildata` parses; rerun digest identical |
 
 ### Goblin, in detail
 
@@ -36,6 +38,31 @@ instruction that the shell's parser lives outside the privileged core.
 - **Verified** by running it: `goblin check samples/01-read-only.goblin`
   parses the architecture spec's own example program, 34 nodes, exit 0; a
   faulty program reports `file:line:column: complaint` and exits 2.
+
+### Documentation, in detail
+
+Built under `.execute/djinn/code/src/djinn/doc/`, in Matrix, one self-contained
+artifact (a source-line scanner, not a compiler link).
+
+- **`djinn.doc.model`** — doc/api record shapes, project canon reader,
+  `doc-manifest.nildata` writer/reader (`djinn.doc.manifest.v1`), version-directory
+  enumeration, recursive source file walker.
+- **`djinn.doc.markdown`** — Markdown to HTML: headings with slug anchors,
+  fenced code, inline code/emphasis/links (`.md` links rewritten to `.html`),
+  lists, blockquotes, pipe tables, rules, raw HTML passthrough.
+- **`djinn.doc.api`** — scans `.matrix`/`.mat` and `.ny` sources for public
+  declarations (functions, records, classes, choices, fields, variants, structs,
+  enums, types, constants), keeping signatures verbatim and attaching
+  `@doc(...)` / `note doc` text; groups declarations into modules.
+- **`djinn.doc.site`** — renders a static site in the Lambda field style:
+  `djinn doc [--out <dir>]` writes `<out>/assets/{lambda.css,doc.css}` and
+  `<out>/<safe-version>/{index.html,<doc pages>.html,api/index.html,api/<module>.html,doc-manifest.nildata}`.
+  Default output root is `.execute/djinn-void/doc`.
+- **Verified by running**: `djinn.an doc` produced 9 document pages, 16 API
+  module pages and 147 declarations; the manifest's `docsDigest`, `apiDigest`
+  and `siteDigest` are stable across reruns; `load-versions` reads it back;
+  `djinn inspect` still reports conforming. Markdown and raw HTML documents
+  render today; nildata-formatted documents are not rendered yet.
 
 ## Next
 
@@ -79,11 +106,15 @@ fixes to make in the support repo and document, not to work around here.
   `build/native/` does not exist. Installing them needs root:
   `sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev`. Until then the
   dashboard's surface is an ordinary browser against the local server.
-- **Vault encryption at rest.** Blocked on **ADR 0005 — where the vault's root
-  key lives.** `enigma.records` stores bodies *plaintext* by its own README, so
-  Enigma is not itself the answer. Until 0005 closes, secrets live in
-  `exec-corp-vault` at mode 600 and the repository holds only non-reversible
-  verifiers.
+- **Vault encryption at rest.** ~~Blocked on ADR 0005.~~ **ADR 0005 is decided**
+  (2026-12-24): the warehouse root key is vault-held and passphrase-wrapped,
+  per-database keys are derived from it, and the repo holds only non-reversible
+  verifiers — see `docs/adr/0005-the-warehouse-root-key-lives-in-the-vault.md`.
+  What remains is the build-out: `djinn.warehouse`, `djinn.seal` and
+  `djinn.vault` are placeholders and now have a settled key story to build
+  against, calling the verified `chacha20_poly1305_encrypt` /
+  `chacha20_poly1305_decrypt`. Until they are built, secrets live in
+  `exec-corp-vault` at mode 600 and the repository holds only verifiers.
 
 ## Dashboard groundwork, verified
 
