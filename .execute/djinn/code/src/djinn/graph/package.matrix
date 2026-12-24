@@ -201,7 +201,10 @@ public graph-run returns number begin paragraph
     when sub equals "status" then
         give (graph-status-run with nothing)
     end when
-    say "usage: djinn graph <status> "
+    when sub equals "census" then
+        give (graph-census-run with nothing)
+    end when
+    say "usage: djinn graph <status|census> "
     say "       status reports the code graph store for the project;"
     say "       census, index, sync and explore build out the extraction and query surface."
     give 1
@@ -510,4 +513,178 @@ end paragraph
 !!! object, so the array is the fragments joined with commas inside brackets.
 public join-encoded-records receives records as array of text returns text begin paragraph
     give (json-array with items being records)
+end paragraph
+
+!!! --- The census ------------------------------------------------------------
+!!!
+!!! The census walks the project tree and finds the source files to index.  It
+!!! follows Antimatter's walkFiles rules so the two scanners agree on what is in
+!!! scope: the same directories are ignored, dot-entries are skipped (except
+!!! .env), and a file larger than the ceiling is left alone — those are build
+!!! output or media, not source.
+!!!
+!!! The walk is depth-first with an explicit stack, the same shape Antimatter's
+!!! is.  Each directory is opened once; its entries are read through the listing
+!!! so a file and a directory are told apart, and the listing is closed when the
+!!! directory is done.  A directory that cannot be read is skipped rather than
+!!! failing the whole walk — an unreadable corner is not the end of the census.
+
+!!! The directories never worth walking, matching Antimatter's IGNORED set.
+public census-ignored-directory receives name as text returns boolean begin paragraph
+    variable ignored as array of text is []
+    append "node_modules" to ignored
+    append ".git" to ignored
+    append "dist" to ignored
+    append "dist-electron" to ignored
+    append "build" to ignored
+    append "release" to ignored
+    append "target" to ignored
+    append "vendor" to ignored
+    append ".next" to ignored
+    append ".cache" to ignored
+    append ".venv" to ignored
+    append "__pycache__" to ignored
+    repeat for each entry in ignored
+        when name equals entry then
+            give yes
+        end when
+    end repeat
+    give no
+end paragraph
+
+!!! Whether a directory entry should be skipped entirely: dot-entries (except
+!!! .env) and the ignored directories.
+public census-skip-entry receives name as text returns boolean begin paragraph
+    when name equals ".env" then
+        give no
+    end when
+    !!! Any dot-entry is skipped.
+    variable first is nil.std.text::substring with s being name, start being 0, length being 1
+    when first equals "." then
+        give yes
+    end when
+    give (census-ignored-directory with name being name)
+end paragraph
+
+!!! The SHA-256 of a file's bytes, as hex — the re-index trigger of record,
+!!! matching Antimatter's FileRecord.hash.  Empty text when the file cannot be read.
+public file-hash receives path as text returns text begin paragraph
+    variable reading is read-bytes with path being path
+    when reading.is-error with nothing then
+        give ""
+    end when
+    !!! sha256-hex takes the bytes directly (data: array<u8>), as entry-digest
+    !!! does; the read_bytes result is passed inline rather than carried across
+    !!! a function boundary, which Matrix allows for an immediate call.
+    variable digest is sha256-hex with data being reading.unwrap with nothing
+    when digest.is-error with nothing then
+        give ""
+    end when
+    give digest.unwrap with nothing
+end paragraph
+
+!!! --- The walk --------------------------------------------------------------
+!!!
+!!! A depth-first walk of a directory tree, collecting the paths of the files
+!!! that are in scope for the index.  It matches Antimatter's walkFiles: the
+!!! ignored directories are not entered, dot-entries are skipped (except .env),
+!!! and a file over the size ceiling is left alone.  An explicit stack carries
+!!! the directories still to visit; each is opened once, its entries read through
+!!! the listing, and the listing closed when the directory is done.
+!!!
+!!! The result is an array of absolute file paths.  A directory that cannot be
+!!! read is skipped, not fatal.
+public census-walk receives root as text, max-file-bytes as number, collected as array of text returns array of text begin paragraph
+    variable pending as array of text is []
+    append root to pending
+    variable seen as number is 0
+    repeat while (the length of pending) is greater than 0
+        !!! Pop the last directory (the stack's end).
+        variable directory is (pending at ((the length of pending) minus 1))
+        !!! Remove it from the stack: rebuild without the last element.
+        variable remaining as array of text is []
+        variable ri as number is 0
+        repeat while ri is less than ((the length of pending) minus 1)
+            append (pending at ri) to remaining
+            set ri to ri plus 1
+        end repeat
+        set pending to remaining
+
+        variable opened is open-listing with path being directory
+        when not opened.is-error with nothing then
+            variable listing is opened.unwrap with nothing
+            variable count is listing-count with listing being listing
+            variable ei as number is 0
+            repeat while ei is less than count
+                variable name-result is listing-name with listing being listing, index being ei
+                variable name as text is ""
+                consider name-result
+                    when Option.Some holding nm then begin block
+                        set name to nm
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+                when name does not equal "" then
+                    when not (census-skip-entry with name being name) then
+                        variable full is (combine with part1 being directory, part2 being name)
+                        when listing-is-directory with listing being listing, index being ei then
+                            append full to pending
+                        end when
+                        when not (listing-is-directory with listing being listing, index being ei) then
+                            !!! A file: check the size ceiling, then collect it.
+                            variable size-result is size with path being full
+                            variable keep as boolean is yes
+                            when size-result.is-error with nothing then
+                                set keep to no
+                            end when
+                            when keep then
+                                when size-result.unwrap with nothing is greater than max-file-bytes then
+                                    set keep to no
+                                end when
+                            end when
+                            when keep then
+                                append full to collected
+                                set seen to seen plus 1
+                            end when
+                        end when
+                    end when
+                end when
+                set ei to ei plus 1
+            end repeat
+            variable closed is close-listing with listing being listing
+            variable unused-close is 0
+        end when
+    end repeat
+    give collected
+end paragraph
+
+!!! --- The census command ----------------------------------------------------
+!!!
+!!! `djinn graph census` walks the project and reports the source files in scope
+!!! for the index — the census the index and sync run against.  It counts what
+!!! the walk found and lists the first few, so a person can see what the graph
+!!! would cover before committing to an index.
+public graph-census-run returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn graph: no project root found (no .execute/ above the cwd)"
+        give 1
+    end when
+    variable files as array of text is []
+    !!! 4 MiB, the same ceiling Antimatter's scan uses.
+    set files to (census-walk with root being root, max-file-bytes being 4194304, collected being files)
+    say (formatted "djinn graph census: {the length of files} file(s) in scope under {root}")
+    variable shown as number is 0
+    repeat for each file in files
+        when shown is less than 10 then
+            say (formatted "  {file}")
+            set shown to shown plus 1
+        end when
+    end repeat
+    when (the length of files) is greater than 10 then
+        say (formatted "  ... and {((the length of files) minus 10)} more")
+    end when
+    give 0
 end paragraph
