@@ -1,0 +1,12 @@
+!!! djinn.vault — placeholder; implemented next.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.vault
+
+read everything from nil.std.system
+
+public vault-run returns number begin paragraph
+    say "djinn vault: not implemented yet"
+    give 1
+end paragraph

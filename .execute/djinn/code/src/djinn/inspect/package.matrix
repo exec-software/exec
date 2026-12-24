@@ -1,0 +1,12 @@
+!!! djinn.inspect — placeholder; implemented next.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.inspect
+
+read everything from nil.std.system
+
+public inspect-run returns number begin paragraph
+    say "djinn inspect: not implemented yet"
+    give 1
+end paragraph

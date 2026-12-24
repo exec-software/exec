@@ -1,0 +1,101 @@
+!!! djinn — the Execute managed pipeline tool.
+!!!
+!!! One core, two surfaces: this CLI is what CI runs; the GUI is the same
+!!! core with a face on it.  A capability that exists in only one surface
+!!! is a defect.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book main
+
+read everything from nil.std.system
+read djinn.cli
+read djinn.paths
+read djinn.inspect
+read djinn.format
+read djinn.version
+read djinn.seal
+read djinn.vault
+read djinn.warehouse
+read djinn.graph
+
+main returns number begin paragraph
+    variable command as text is ""
+    when (arg_count with nothing) is greater than 0 then
+        set command to arg with index being 0
+    end when
+
+    !!! --json is the CI contract: machine-readable output, stable keys,
+    !!! exit codes that mean something.  Interactive mode is the default.
+    variable as_json as boolean is no
+    when (arg_count with nothing) is greater than 0 then
+        when (arg with index being 0) equals "--json" then
+            set as_json to yes
+        end when
+    end when
+
+    variable outcome as text is "unknown"
+    when command equals "help" or command equals "--help" or command equals "-h" then
+        set outcome to "help"
+    end when
+    when command equals "version" or command equals "--version" then
+        set outcome to "version"
+    end when
+    when command equals "paths" then
+        set outcome to "paths"
+    end when
+    when command equals "inspect" then
+        set outcome to "inspect"
+    end when
+    when command equals "format" then
+        set outcome to "format"
+    end when
+    when command equals "seal" then
+        set outcome to "seal"
+    end when
+    when command equals "vault" then
+        set outcome to "vault"
+    end when
+    when command equals "warehouse" then
+        set outcome to "warehouse"
+    end when
+    when command equals "graph" then
+        set outcome to "graph"
+    end when
+
+    variable result as number is 0
+    switch outcome
+        case "help" then
+            evaluate cli-help with nothing
+            stop switching
+        case "version" then
+            evaluate cli-version with nothing
+            stop switching
+        case "paths" then
+            set result to paths-run with nothing
+            stop switching
+        case "inspect" then
+            set result to inspect-run with nothing
+            stop switching
+        case "format" then
+            set result to format-run with nothing
+            stop switching
+        case "seal" then
+            set result to seal-run with nothing
+            stop switching
+        case "vault" then
+            set result to vault-run with nothing
+            stop switching
+        case "warehouse" then
+            set result to warehouse-run with nothing
+            stop switching
+        case "graph" then
+            set result to graph-run with nothing
+            stop switching
+        otherwise
+            evaluate cli-unknown with name being command
+            set result to 1
+    end switch
+
+    give result
+end paragraph

@@ -1,0 +1,12 @@
+!!! djinn.seal — placeholder; implemented next.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.seal
+
+read everything from nil.std.system
+
+public seal-run returns number begin paragraph
+    say "djinn seal: not implemented yet"
+    give 1
+end paragraph

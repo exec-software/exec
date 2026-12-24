@@ -48,7 +48,7 @@ secrets.nildata
 /.execute/hoard/
 /.execute/analysis/
 /.execute/pipeline/
-/.execute/djinn/code/
+/.execute/djinn/code/build/
 /.execute/djinn/logs/
 
 # Project logs: keep the directory, drop the contents.

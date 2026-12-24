@@ -1,0 +1,42 @@
+!!! djinn.cli — help and error output.  The face of the CLI, kept apart
+!!! from the core so both surfaces can share the core untouched.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.cli
+
+read everything from nil.std.system
+
+public cli-help returns number begin paragraph
+    say "djinn — the Execute managed pipeline tool"
+    say ""
+    say "usage: djinn <command> [options]"
+    say ""
+    say "commands:"
+    say "  paths                  show the managed layout and where each area lives"
+    say "  inspect                check this project against the hoard; report deviations"
+    say "  format                 apply the hoard standards to the project's files"
+    say "  version                print the djinn version and the project's version"
+    say "  seal                   seal a file or directory into the vault (encrypted)"
+    say "  vault                  inspect and manage the sealed vault"
+    say "  warehouse              manage the warehouse Enigma databases"
+    say "  graph                  the project code graph (census, index, sync, explore)"
+    say ""
+    say "options:"
+    say "  --json                 machine-readable output for CI"
+    say "  --help, -h             show this help"
+    say ""
+    say "exit codes: 0 ok, 1 usage error, 2 deviation found (inspect),"
+    say "            3 hoard missing, 4 sealed-store error"
+    give 0
+end paragraph
+
+public cli-version returns number begin paragraph
+    say "djinn v1-rc.1"
+    give 0
+end paragraph
+
+public cli-unknown receives name as text returns number begin paragraph
+    say formatted "djinn: unknown command '{name}' (try 'djinn help')"
+    give 1
+end paragraph

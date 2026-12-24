@@ -1,0 +1,12 @@
+!!! djinn.warehouse — placeholder; implemented next.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.warehouse
+
+read everything from nil.std.system
+
+public warehouse-run returns number begin paragraph
+    say "djinn warehouse: not implemented yet"
+    give 1
+end paragraph
