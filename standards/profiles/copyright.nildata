@@ -1,0 +1,28 @@
+nildata 1
+object
+  schema is "djinn.profile.copyright.v1"
+  profile is "execute-global"
+  status is "enforced"
+  holder is "Execute Software"
+  founded is 2008
+  notation is "roman"
+  reserved is "All rights reserved."
+  separator is " - "
+  spacing is "two-spaces-after-period"
+  template is "Copyright {start} - {end} {holder}.  {reserved}"
+  rendered is "Copyright MMVIII - MMXXVI Execute Software.  All rights reserved."
+  recompute is an object
+    end is "current-year"
+    start is "fixed"
+  end object
+  appliesTo is an array
+    item is "every source file"
+    item is "license"
+    item is "notice.md"
+    item is "every generated artifact header"
+  end array
+  exemptions is an array
+    item is "vendored third-party source, which keeps its own notice"
+    item is "generated lockfiles owned by a foreign tool"
+  end array
+end object
