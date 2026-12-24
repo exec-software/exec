@@ -32,6 +32,15 @@ secrets.nildata
 /.execute/djinn-runtime/warehouse/*
 !/.execute/djinn-runtime/warehouse/.gitkeep
 /.execute/djinn-runtime/canon.nildata
+# Installed support toolchain.  scripts/install-runtime.sh is the recipe; the
+# install itself is an artifact.  It also cannot be committed: nilcompiler is
+# 43.7 MB and nilassembler 40.6 MB, both past the 10 MB shard ceiling, and an
+# executable cannot be sharded and still run.
+/.execute/djinn-runtime/nil-sdk/
+/.execute/djinn-runtime/nil-web/
+/.execute/djinn-runtime/installed.nildata
+# Build output.  The source is committed; the artifact is rebuilt.
+/.execute/djinn/code/build/
 /.execute/djinn-templates/*
 !/.execute/djinn-templates/.gitkeep
 /.execute/djinn-licensing/*
@@ -91,3 +100,16 @@ __pycache__/
 # ---------------------------------------------------------------------------
 # Project ignores below this marker.
 # ---------------------------------------------------------------------------
+
+# Staging is a scratch/reference dump — vendored third-party SDKs, zips, and
+# notes pulled down for reference.  It is large (hundreds of MB), reproducible
+# from upstream, and carries a DO-NOT-COMMIT marker.  Nothing here is source.
+/.execute/staging/
+
+# Pipeline support tools that are clones of their own repos (they carry a nested
+# .git and are reproducible from upstream) and Python bytecode.  The pipeline
+# readme: "scripts, compiled tool exes, etc., go here" — the clone itself is an
+# installed artifact, not source.
+/.execute/djinn-runtime/pipeline/opencodesesh/
+__pycache__/
+*.pyc

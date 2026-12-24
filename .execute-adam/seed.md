@@ -170,11 +170,16 @@ is how it becomes impossible. See `docs/vcs.md`.
 
 ## What is done
 
-Nothing is built yet beyond this scaffold. This file was written first on
-purpose. See `docs/roadmap.md` for the honest state of every piece, and never
-record a stage as done in this file without having run the artifact — see the
-standing rule in `docs/agents.md` about "supported in code" not being "present
-in the running system".
+Beyond the scaffold: **ADR 0002 is decided and the Goblin front end is built
+and passing** — lexer, parser, tagged AST and canonical rendering, in
+`exec-nil-framework/goblin`, 86 checks, verified by running the tool on real
+files rather than by reading it. There is no evaluator, so nothing executes
+yet. The Djinn dashboard sits behind Goblin at the owner's direction.
+
+See `docs/roadmap.md` for the honest state of every piece, and never record a
+stage as done in this file without having run the artifact — see the standing
+rule in `docs/agents.md` about "supported in code" not being "present in the
+running system".
 
 ## Hard-won facts that shape the design
 
@@ -197,12 +202,36 @@ architecture*, and an agent that rediscovers them wastes a day:
 - **`write_error` emits no trailing newline, and `say` is buffered while it is
   not.** Flush before writing an error or the error prints first.
 - **`file.exists` answers false for a directory.**
+- **A book named `main` collides with a paragraph named `main`.** Record types
+  declared in it resolve to `main::main::main::<type>` and their fields become
+  unreachable: "Type ... has no member". Name the book for its path --
+  `goblin.main`, as nilweb uses `nilweb.main`.
+- **`at` is a reserved word** -- it is the array-index operator (`items at 3`).
+  So is `value`. A keyword never contains a separator, so hyphenating escapes
+  it, but a parameter named `at` simply cannot be written.
+- **Matrix has no `otherwise` operator for a `Result`.** Unwrap with
+  `consider outcome / when Result.Ok holding x / when Result.Error holding why`.
+- **Division is `over` and modulo is `remainder`**, not `divided by`/`modulo`.
+  `shifted right by` and `bitwise and` exist and are clearer for byte work.
+- **`write_error` takes `s`, not `message`.**
+- **A nildata member name may not contain a hyphen.** It must be an ASCII
+  identifier or quoted text, which is the opposite way round from Matrix, where
+  hyphens are ordinary in names and fold with underscores. `djinn.execute.nildata`
+  shipped with `in-source-debug` and **did not parse at all**; it is
+  `inSourceDebug` now, and camelCase is what every other nildata in the estate
+  already uses (`includePaths`, `connectionLimit`, `templateRoot`).
+  `nil.std.nildata::loads` is how to check one, and a canon file nothing ever
+  loaded is a canon file nobody validated.
 
 ## Open questions
 
-1. **Does Goblin keep Canticle's surface?** ADR 0010 specifies `snake_case`,
-   K&R braces and `|>`. "Matrix-inspired" suggests a prose surface instead.
-   These are different languages wearing one name. **Unresolved — ADR 0002.**
+1. ~~**Does Goblin keep Canticle's surface?**~~ **Answered 2026-12-24 — it
+   does.** `docs/adr/0002-goblin-keeps-canticles-surface.md` is Accepted:
+   Goblin is Canticle renamed, keeping `snake_case`, `|>`, K&R braces and
+   mandatory named arguments, because the slot is interactive-first and a
+   prose surface fails at a prompt. The front end is built against that
+   decision and its tests pass. What remains of ADR 0002 is the mechanical
+   rename of ~30 files in `exec-anomalous`.
 3. **Does the area vocabulary stay open?** See ADR 0003 above.
 4. **Where does the vault's root key live?** The whole vault design depends on
    it and it cannot live in the repository. ADR 0005.

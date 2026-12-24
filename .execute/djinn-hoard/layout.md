@@ -59,7 +59,7 @@ object
   build is an object         ← where the pipeline puts things
     output is "djinn-void"       ← all build output
     install is "djinn-runtime"   ← passing builds, installed
-    in-source-debug is "code"    ← debug artifacts stay in source
+    inSourceDebug is "code"    ← debug artifacts stay in source
   end object
 end object
 ```
