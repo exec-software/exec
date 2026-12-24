@@ -133,3 +133,299 @@ public vault-run returns number begin paragraph
     say "            the vault index and on-disk entry I/O is the next layer."
     give 1
 end paragraph
+!!! --- The vault index -------------------------------------------------------
+!!!
+!!! The vault is a directory: an index naming every sealed entry, and an
+!!! entries/ folder holding each entry's ciphertext.
+!!!
+!!!   <vault-dir>/index.txt                  the manifest: one entry per line
+!!!   <vault-dir>/entries/<digest>.sealed    each entry's ciphertext
+!!!
+!!! The index is a simple line-based manifest — name, digest, wrapped key,
+!!! nonce and ciphertext path, separated by a pipe.  It is not a nildata
+!!! document; see the WORKAROUND note below for why.  The ciphertext lives in
+!!! its own file named by the entry's content-address, so a swapped or damaged
+!!! file is caught when the entry is opened and its content-address rechecked.
+
+!!! An index record: one sealed entry, named, with the pieces needed to open it.
+public vault-entry-record begin record
+    field name as text
+    field digest as text
+    field wrapped-key as text
+    field nonce as text
+    field ciphertext-path as text
+end record
+
+!!! The path of the vault's index.
+public index-path receives vault-dir as text returns text begin paragraph
+    give combine with part1 being vault-dir, part2 being "index.txt"
+end paragraph
+
+!!! The folder holding the sealed entries.
+public entries-dir receives vault-dir as text returns text begin paragraph
+    give combine with part1 being vault-dir, part2 being "entries"
+end paragraph
+
+!!! The path of one entry's ciphertext, named by its content-address.
+public entry-path receives vault-dir as text, digest as text returns text begin paragraph
+    variable dir is (entries-dir with vault-dir being vault-dir)
+    variable name is (digest plus ".sealed")
+    give combine with part1 being dir, part2 being name
+end paragraph
+
+!!! --- Splitting, over a type Matrix owns ------------------------------------
+!!!
+!!! WORKAROUND (nathan.md [NIL Framework]): nil.std.text's split and
+!!! split_lines return a vec<text>, and a Matrix paragraph cannot index or
+!!! measure an Ny generic — so they are unusable here.  This splitter is
+!!! re-implemented over `array of text`, the type Matrix owns, the same way
+!!! nil-web's text.scan does it.  When Matrix gains a way to walk a vec<text>,
+!!! this can go back to the stdlib.
+public split-on receives input as text, separator as text returns array of text begin paragraph
+    variable parts as array of text is []
+    value width is nil.std.text::length with s being separator
+    when width is less than 1 then
+        append input to parts
+        give parts
+    end when
+    variable rest as text is input
+    repeat forever
+        value cut is nil.std.text::index_of with s being rest, needle being separator
+        when cut is less than 0 then
+            append rest to parts
+            stop repeating
+        end when
+        append (nil.std.text::substring with s being rest, start being 0, length being cut) to parts
+        value after is cut plus width
+        value remaining is (nil.std.text::length with s being rest) minus after
+        set rest to nil.std.text::substring with s being rest, start being after, length being remaining
+    end repeat
+    give parts
+end paragraph
+
+!!! Split a whole index into its non-empty lines.  Same workaround as split-on:
+!!! split_lines returns a vec<text>, which Matrix cannot walk.
+public split-lines receives content as text returns array of text begin paragraph
+    give (split-on with input being content, separator being newline)
+end paragraph
+
+!!! --- The line format -------------------------------------------------------
+
+!!! One entry as a single line: name|digest|wrapped-key|nonce|ciphertext-path.
+public format-entry-line receives entry as vault-entry-record returns text begin paragraph
+    give (entry.name plus "|") plus (entry.digest plus "|") plus (entry.wrapped-key plus "|") plus (entry.nonce plus "|") plus entry.ciphertext-path
+end paragraph
+
+!!! One line back into a record.  A malformed line yields an empty record (name
+!!! empty), which the caller skips.
+public parse-entry-line receives line as text returns vault-entry-record begin paragraph
+    variable empty as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
+    variable parts is (split-on with input being line, separator being "|")
+    when (the length of parts) is less than 5 then
+        give empty
+    end when
+    variable result as vault-entry-record is build vault-entry-record with name being (parts at 0), digest being (parts at 1), wrapped-key being (parts at 2), nonce being (parts at 3), ciphertext-path being (parts at 4)
+    give result
+end paragraph
+
+!!! --- Reading and writing the index -----------------------------------------
+
+!!! Read the index into an array of records.  A vault with no index, or one that
+!!! cannot be read, is an empty vault — an empty array, not an error.
+public load-entries receives vault-dir as text returns array of vault-entry-record begin paragraph
+    !!! WORKAROUND (nathan.md [NIL Framework]): early `give` inside a `when` does
+    !!! not terminate the paragraph for the compiler, so single-exit.
+    variable entries as array of vault-entry-record is []
+    variable path is (index-path with vault-dir being vault-dir)
+    when exists with path being path then
+        variable reading is read-text with path being path
+        when not reading.is-error with nothing then
+            variable content is reading.unwrap with nothing
+            variable lines is (split-lines with content being content)
+            repeat for each line in lines
+                when line does not equal "" then
+                    variable entry is (parse-entry-line with line being line)
+                    when entry.name does not equal "" then
+                        append entry to entries
+                    end when
+                end when
+            end repeat
+        end when
+    end when
+    give entries
+end paragraph
+
+!!! Write the index from an array of records.  Returns true on success.
+public save-entries receives vault-dir as text, entries as array of vault-entry-record returns boolean begin paragraph
+    !!! WORKAROUND (nathan.md [NIL Framework]): a paragraph with more than one
+    !!! `when` block where one unwraps a Result trips the compiler's fallthrough
+    !!! analysis at run time, and nesting does not avoid it.  So there is exactly
+    !!! ONE `when` block in this paragraph: the directory is made and the content
+    !!! built unconditionally, the write is attempted, and the single `when`
+    !!! checks that both the directory and the write succeeded before unwrapping.
+    !!! When the compiler learns to handle multiple `when` blocks with an unwrap,
+    !!! this collapses back to the obvious nesting.
+    variable made is create-directory-all with path being vault-dir
+    variable dir-ready as boolean is not made.is-error with nothing
+    variable content is ""
+    repeat for each entry in entries
+        set content to content plus (format-entry-line with entry being entry) plus newline
+    end repeat
+    variable path is (index-path with vault-dir being vault-dir)
+    variable outcome is write-text with path being path, content being content
+    variable write-ready as boolean is not outcome.is-error with nothing
+    variable result as boolean is false
+    when dir-ready and write-ready then
+        set result to outcome.unwrap with nothing
+    end when
+    give result
+end paragraph
+
+!!! --- Storing and loading an entry ------------------------------------------
+!!!
+!!! Store seals a payload into the vault under a name: the ciphertext goes to
+!!! its content-addressed file, and the index gains a line naming it.  Load
+!!! finds the entry by name, reads its ciphertext, opens it under the vault key,
+!!! and rechecks the content-address — so a damaged or swapped file is caught,
+!!! not returned as if it were the entry.
+
+!!! Seal a payload and store it in the vault under a name.  Returns the index
+!!! record for the stored entry, or an empty record on failure.
+public store-entry receives vault-dir as text, name as text, payload-hex as text, vault-key-hex as text returns vault-entry-record begin paragraph
+    variable result as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
+
+    !!! WORKAROUND (nathan.md [NIL Framework]): the Matrix compiler's fallthrough
+    !!! analysis does not treat a `give` inside a `when` block as terminating the
+    !!! paragraph, so the obvious chain of early `give result` returns trips
+    !!! "non-void function reached compiler-generated fallthrough" at run time.
+    !!! The work is therefore guarded by one `ok` flag and there is a single
+    !!! `give` at the end.  When the compiler learns to see a `give` in a `when`
+    !!! as a return, this collapses back to the early-return chain.
+    variable ok as boolean is true
+
+    variable digest is (entry-digest with payload-hex being payload-hex)
+    when digest equals "" then
+        set ok to false
+    end when
+
+    variable entry as sealed-entry is build sealed-entry with wrapped-key being "", nonce being "", ciphertext being "", digest being ""
+    when ok then
+        set entry to (seal-entry with payload-hex being payload-hex, vault-key-hex being vault-key-hex)
+        when entry.wrapped-key equals "" then
+            set ok to false
+        end when
+    end when
+
+    variable ct-path as text is ""
+    when ok then
+        !!! Write the ciphertext to its content-addressed file.
+        variable dir-made is create-directory-all with path being (entries-dir with vault-dir being vault-dir)
+        when dir-made.is-error with nothing then
+            set ok to false
+        end when
+        set ct-path to (entry-path with vault-dir being vault-dir, digest being digest)
+        variable ct-bytes is (kdf-hex-decode with hex-text being entry.ciphertext)
+        when ct-bytes.is-error with nothing then
+            set ok to false
+        end when
+        when ok then
+            variable written is write-bytes-atomic with path being ct-path, content being ct-bytes.unwrap with nothing, replace being true
+            when written.is-error with nothing then
+                set ok to false
+            end when
+        end when
+    end when
+
+    when ok then
+        !!! Record it in the index and save.
+        variable new-entry as vault-entry-record is build vault-entry-record with name being name, digest being digest, wrapped-key being entry.wrapped-key, nonce being entry.nonce, ciphertext-path being ct-path
+        variable entries is (load-entries with vault-dir being vault-dir)
+        append new-entry to entries
+        when not (save-entries with vault-dir being vault-dir, entries being entries) then
+            set ok to false
+        end when
+    end when
+
+    when ok then
+        set result.name to name
+        set result.digest to digest
+        set result.wrapped-key to entry.wrapped-key
+        set result.nonce to entry.nonce
+        set result.ciphertext-path to ct-path
+    end when
+
+    give result
+end paragraph
+
+!!! Find a stored entry by name, or an empty record when there is none.
+public find-entry receives vault-dir as text, name as text returns vault-entry-record begin paragraph
+    !!! WORKAROUND (nathan.md [NIL Framework]): a `give` inside a `when` does not
+    !!! terminate the paragraph for the compiler's fallthrough analysis, so the
+    !!! search keeps a found flag and the match, and gives once at the end.
+    variable empty as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
+    variable found as vault-entry-record is empty
+    variable found-it as boolean is false
+    variable entries is (load-entries with vault-dir being vault-dir)
+    repeat for each entry in entries
+        when entry.name equals name then
+            set found to entry
+            set found-it to true
+        end when
+    end repeat
+    when found-it then
+        give found
+    end when
+    give empty
+end paragraph
+
+!!! Load and open a stored entry by name.  Returns the payload as hex, or "" when
+!!! the entry is missing, the vault key is wrong, or the content-address does not
+!!! match — a damaged or swapped entry is refused, not returned.
+public load-entry receives vault-dir as text, name as text, vault-key-hex as text returns text begin paragraph
+    !!! WORKAROUND (nathan.md [NIL Framework]): early `give` inside a `when` does
+    !!! not terminate the paragraph for the compiler, so this is a single-exit
+    !!! ok-flag chain rather than a chain of early returns.
+    variable result as text is ""
+    variable ok as boolean is true
+    variable entry is (find-entry with vault-dir being vault-dir, name being name)
+    when entry.name equals "" then
+        set ok to false
+    end when
+    variable ciphertext-hex as text is ""
+    when ok then
+        variable reading is read-bytes with path being entry.ciphertext-path
+        when reading.is-error with nothing then
+            set ok to false
+        end when
+        !!! WORKAROUND (nathan.md [NIL Framework]): read_bytes returns an array<u8>,
+        !!! and Matrix cannot carry a byte vector across a function boundary, so the
+        !!! ciphertext is hex-encoded here to reach the hex decrypt interface.  When
+        !!! Matrix can carry a byte vector, this round trip goes away.
+        when ok then
+            set ciphertext-hex to (hex-encode with data being vec-from with elements being reading.unwrap with nothing)
+        end when
+    end when
+    when ok then
+        variable sealed as sealed-entry is build sealed-entry with wrapped-key being entry.wrapped-key, nonce being entry.nonce, ciphertext being ciphertext-hex, digest being entry.digest
+        set result to (open-entry with entry being sealed, vault-key-hex being vault-key-hex)
+    end when
+    give result
+end paragraph
+
+!!! Verify a stored entry: open it and confirm the payload's content-address still
+!!! matches what the index names.  Returns true when the entry is intact.
+public verify-entry receives vault-dir as text, name as text, vault-key-hex as text returns boolean begin paragraph
+    !!! WORKAROUND (nathan.md [NIL Framework]): early `give` inside a `when` does
+    !!! not terminate the paragraph for the compiler, so this is a single-exit
+    !!! result rather than a chain of early returns.
+    variable result as boolean is false
+    variable payload-hex is (load-entry with vault-dir being vault-dir, name being name, vault-key-hex being vault-key-hex)
+    when payload-hex does not equal "" then
+        variable entry is (find-entry with vault-dir being vault-dir, name being name)
+        variable recomputed is (entry-digest with payload-hex being payload-hex)
+        when recomputed equals entry.digest then
+            set result to true
+        end when
+    end when
+    give result
+end paragraph
