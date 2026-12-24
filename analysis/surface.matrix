@@ -1,0 +1,796 @@
+!!! ===========================================================================
+!!! surface.matrix -- the exhaustive Matrix surface, for standards derivation
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!!
+!!! THIS FILE IS NOT MEANT TO COMPILE.  It is meant to CONTAIN EVERYTHING.
+!!!
+!!! Purpose: every construct the Matrix grammar admits, plus every abuse of it
+!!! we could find, in one place, so that the Execute standard for Matrix is
+!!! read out of marked-up real constructs instead of invented in the abstract.
+!!!
+!!! HOW TO ANNOTATE  (owner, by hand)
+!!!   Mark a construct with one of these at the end of its line or above it:
+!!!     !!! @house     -- this is how we write it.  The standard.
+!!!     !!! @never     -- banned outright.  Say why.
+!!!     !!! @discouraged -- allowed, needs a reason at the call site.
+!!!     !!! @undecided -- leave for discussion.
+!!!   Anything unmarked is read as "no opinion yet" and stays out of the
+!!!   profile.  Silence is not consent.
+!!!
+!!! Sections marked  [ABUSE]  are deliberate hazards, not examples to follow.
+!!! Sections marked  [BROKEN] do not work in the current SDK and are recorded
+!!! so nobody rediscovers them.  Each says what was measured.
+!!!
+!!! Grammar source: exec-nil-framework/matrix/docs/grammar.ebnf
+!!! ===========================================================================
+
+
+!!! --- 1. Compilation unit -------------------------------------------------
+!!! A library holds books; a book is one namespace; a page is a source file; a
+!!! paragraph is a function; a sentence is a statement.  'page' and 'sentence'
+!!! are terminology only and have no keyword.
+
+book execute.djinn.analysis.surface
+
+!!! The alternative unit header.  Only one of these may open a page.
+!!! library execute.djinn.analysis
+
+!!! 'requires' names the authorities this area may exercise.
+!!! RESERVED, not implemented.  The vocabulary is closed and kernel-defined.
+!!! book execute.djinn.analysis.surface requires filesystem, clock
+
+!!! [ABUSE] 'chapter' is diagnosed, not parsed as an identifier.  NIL has
+!!! exactly two namespace levels and a third would out-promise it.
+!!! chapter execute.djinn.analysis.deeper
+
+
+!!! --- 2. Imports and re-exports -------------------------------------------
+
+read nil.std.core                                  !!! whole book
+read nil.std.collections as collections            !!! whole book, aliased
+read get, put, drop from nil.std.io                !!! selected names
+read everything from nil.std.text                  !!! glob
+
+cite seal, unseal from execute.djinn.vault         !!! re-export, selected
+cite everything from execute.djinn.canon           !!! re-export, glob
+
+!!! [ABUSE] Matrix's 'read X as Y' both LOADS the book and declares the alias.
+!!! Ny's 'namespace' alias does not load; it needs its own 'import'.  Writing
+!!! Matrix with Ny's split in mind produces a load that silently never happens.
+
+
+!!! --- 3. Annotations -- all four spellings --------------------------------
+!!! Metadata, NEVER an executable decorator.  Positional values precede named
+!!! values.  Duplicate keys reject.  Arrays, maps and expressions are outside
+!!! the scalar profile.
+
+context "The surface file.  Read the header before changing anything."
+
+@inline
+@doc(summary="Everything, once, on purpose")
+@Company.review(approved=true, reviewer="nathan")
+@intrinsic("console.writeln")
+@interop
+@ai_context(audience="agent", stability="experimental")
+
+note doc with summary being "the prose spelling of @doc"
+note review with approved being yes, reviewer being "nathan"
+note deprecated "superseded by surface-v2"            !!! bare value form
+
+!!! Parenthesised @ forms may span lines; prose 'note' forms stay on one line.
+@doc(
+    summary="a multi-line parenthesised annotation",
+    stability="experimental"
+)
+
+!!! [ABUSE] '::' is accepted in an annotation name as well as '.'.  Two
+!!! spellings of one path is a diff hazard; pick one in the standard.
+@nil::std::core.checked
+
+
+!!! --- 4. Type aliases, globals, constants ---------------------------------
+
+Seconds means number
+Records means array of Finding
+Handler means reference to Finding
+
+public constant SURFACE_VERSION is "v1-rc.1"
+constant MAX_DEPTH is 4
+variable scan_count as number is 0
+public value DEFAULT_SEVERITY is "warn"
+
+!!! [ABUSE] IDENTIFIER FOLDING.  A name's lookup key is its ASCII-lowercased
+!!! spelling with every '-' and '_' REMOVED.  All four of these are ONE name
+!!! and collide with NIL0002.  This bit the canon template's CLI for real: a
+!!! constant ENIGAMA_LOG collided with a paragraph enigama-log, and the fix was
+!!! to suffix the constant _PATH.
+!!! constant scan_count is 0
+!!! constant SCAN-COUNT is 0
+!!! constant ScanCount  is 0
+!!! constant scancount  is 0
+
+!!! [ABUSE] A name whose folded key equals a keyword can ONLY be referenced
+!!! through a spelling that keeps a separator.  're-ad' keys to 'read'.
+variable re-ad as number is 1
+variable `read` as number is 2        !!! backtick escapes the keyword collision
+variable `end` as text is "literal keyword as a name"
+
+!!! [ABUSE] Folding is ASCII-ONLY.  A non-ASCII letter compares byte-exact and
+!!! never folds, so these two are DIFFERENT names that look identical.
+!!! variable identifier as number is 1
+!!! variable identifiеr as number is 2      !!! Cyrillic 'е' -- confusable
+
+
+!!! --- 5. Records, choices, classes, contracts -----------------------------
+
+public Finding begin record
+    field path as text
+    field line as number
+    field severity as text
+    field rule as text
+end record
+
+public Pair of type K, type V begin record
+    field key as K
+    field value as V
+end record
+
+!!! A variant is introduced by 'when' -- the same word that selects one later.
+!!! The payload type uses 'holding', mirroring the pattern that destructures it.
+public Outcome begin choice
+    when passed
+    when failed holding text
+    when skipped holding Finding
+end choice
+
+public Severity begin choice                  !!! payload-free: switchable
+    when note
+    when warn
+    when error
+end choice
+
+public abstract Gate begin class
+    field name as text
+    field required as boolean
+
+    public abstract run receives subject as text returns Outcome
+
+    public virtual describe returns text begin paragraph
+        give my name
+    end paragraph
+
+    public helper_tag returns text begin paragraph
+        give "gate:" plus my name          !!! unmarked = private to this book
+    end paragraph
+end class
+
+public CopyrightGate inherits Gate begin class
+    field template as text
+
+    @doc(summary="'replaces' is the override marker, not 'override'")
+    public replaces run receives subject as text returns Outcome begin paragraph
+        when subject equals "" then
+            give Outcome.failed holding "empty subject"
+        end when
+        give Outcome.passed
+    end paragraph
+end class
+
+!!! 'override' is the MACHINE-TYPE escape hatch and 'replaces' is the method
+!!! override marker.  Two near-identical words for unrelated things is the
+!!! exact ambiguity this surface exists to avoid.
+
+public Scannable of type T begin contract
+    scan receives subject as T returns Outcome
+    label returns text
+end contract
+
+CopyrightGate provides Scannable of text begin implementation
+    scan receives subject as text returns Outcome begin paragraph
+        give my run with subject being subject
+    end paragraph
+
+    label returns text begin paragraph
+        give "copyright"
+    end paragraph
+end implementation
+
+!!! An EXTENSION adds paragraphs to a type this book does not declare,
+!!! including a language primitive.  It may NOT add a field, may NOT declare a
+!!! virtual or abstract member, and is NEVER resolved dynamically.
+text begin extension
+    public to-finding receives line as number returns Finding begin paragraph
+        give build Finding with path being my self, line being line,
+            severity being "note", rule being "extension"
+    end paragraph
+end extension
+
+!!! [ABUSE] Two extensions in scope offering the same name on the same type are
+!!! AMBIGUOUS and reject, rather than resolving by read order.  An inherent
+!!! method always beats an extension method.  So adding a method upstream
+!!! silently disables a local extension of the same name -- a real hazard when
+!!! the STL grows.
+
+
+!!! --- 6. Paragraphs -- every clause in the signature -----------------------
+
+!!! No parameters, no result.
+announce begin paragraph
+    say "scanning"
+end paragraph
+
+!!! Separators: ',' and 'and' are interchangeable.  Modifiers belong to the
+!!! FOLLOWING parameter.
+tally receives first as number, second as number and third as number
+    returns number
+begin paragraph
+    give first plus second plus third
+end paragraph
+
+!!! Every parameter mode.
+mutate receives mutable amount as number returns number begin paragraph
+    set amount to amount plus 1            !!! callee-local only
+    give amount
+end paragraph
+
+bump receives reference amount as number begin paragraph
+    set amount to amount plus 1            !!! writes the CALLER's binding
+end paragraph
+
+legacy_mode receives variable amount as number returns number begin paragraph
+    give amount                            !!! 'variable' is the legacy alias
+end paragraph
+
+!!! Defaults are restricted to literal atoms, so no parameter can end in a
+!!! boolean expression.  NOTE: omitted arguments are currently REJECTED --
+!!! callers must pass every declared parameter.  The default is parsed and
+!!! retained, not applied.
+greet receives name as text defaulting to "world",
+    excitement as number defaulting to 1,
+    offset as number defaulting to negative 3
+    returns text
+begin paragraph
+    give "hello " plus name
+end paragraph
+
+!!! Variadic.  'more' must be final.
+sum_all receives more values as number returns number begin paragraph
+    variable total as number is 0
+    repeat for each one in values
+        set total to total plus one
+    end repeat
+    give total
+end paragraph
+
+!!! Generics with bounds.  Several bounds join with 'and'.
+pick of type T meeting Scannable and Comparable
+    receives left as T, right as T returns T
+begin paragraph
+    give left
+end paragraph
+
+!!! Receivers.
+public read_value on receiver returns number begin paragraph
+    give my value
+end paragraph
+
+public write_value on mutable receiver receives next as number begin paragraph
+    set my value to next
+end paragraph
+
+public alias_value on reference returns number begin paragraph
+    give my value
+end paragraph
+
+public make_default without receiver returns Finding begin paragraph
+    give build Finding with path being "", line being 0,
+        severity being "note", rule being "default"
+end paragraph
+
+!!! Compile-time properties.  Checked for every input in the declared domain,
+!!! then erased before NIL generation.  A guard LIMITS THE GUARANTEE and places
+!!! no obligation on a caller.
+advance receives x as number returns number
+    giving answer always answer equals x plus 1
+        provided x is less than 9223372036854775807
+begin paragraph
+    give x plus 1
+end paragraph
+
+larger receives x as number, y as number returns number
+    giving answer always answer is at least x and answer is at least y
+    giving answer always answer equals x or answer equals y
+begin paragraph
+    when x is at least y then give x end when
+    give y
+end paragraph
+
+!!! A declaration with no body is an abstract method or intrinsic-backed.
+@intrinsic("dir.list")
+dir_list receives path as text returns array of text
+
+!!! Modifiers.  'forever' as a modifier is unbounded LIFETIME -- what other
+!!! languages call 'static'.  It is the SAME WORD as 'repeat forever' on
+!!! purpose: one relation, "without end", applied to iteration in one position
+!!! and to storage in the other.  Position decides.  RESERVED, unimplemented.
+!!! public forever variable shared_counter as number is 0
+
+
+!!! --- 7. Types -- every form ----------------------------------------------
+
+type_zoo begin paragraph
+    !!! TIER ONE -- what a program says unless it has a reason not to.
+    value a as text is "text"
+    value b as number is 42
+    value c as floating is 3.14
+    value d as boolean is true
+    value e as flag is yes
+    variable f as anything is 42
+    !!! 'nothing' is the absent result type
+
+    !!! TIER TWO -- legal ONLY after 'override', so every drop to an exact
+    !!! width is marked and greppable.  'as byte' is an error.
+    value g as override integer is 1
+    value h as override long is 2
+    value i as override byte is 255
+    value j as override double is 0.5
+
+    !!! [ABUSE] RESERVED AND REJECTED with a specific diagnostic.  NIL has no
+    !!! cross-route implementation for i16/u16/u32/u64/f32, no fixed-point and
+    !!! no char.  Reserved so a later addition is additive.
+    !!! value k as override short is 1
+    !!! value l as override unsigned is 1
+    !!! value m as override decimal is 1
+    !!! value n as override single is 1
+    !!! value o as override letter is 1
+
+    value p as tuple of (floating, floating) is (negative 1.6, 2.4)
+    value q as tuple of (text) is ("one-element tuple needs the comma",)
+    value r as array of number is [1, 2, 3]
+    value s as owned array of number is [1, 2, 3]
+    value t as shared view of number is r
+    value u as exclusive view of number is r
+    value v as pointer to number is reference to b
+    value w as reference to Finding is make_default with nothing
+    value x as Pair of text, number is build Pair with key being "k", value being 1
+    value y as nil.std.core::Option of text is nothing
+end paragraph
+
+
+!!! --- 8. Statements -- every form -----------------------------------------
+
+statement_zoo receives subject as text returns number begin paragraph
+    !!! Bindings.  'value' immutable, 'variable' mutable, 'constant' fixed.
+    value immutable is 1
+    variable mutable_one as number is 2
+    constant fixed is 3
+    value (first, second) is (1, 2)           !!! destructuring: LOCAL ONLY
+    value (only,) is ("one",)
+
+    !!! Terminators.  A statement ends at end of line; ';' or '.' ends one
+    !!! explicitly, so several may share a line.  '.' is a terminator only when
+    !!! NOT followed by a name character, so 'frame.header' is still access.
+    value one is 1; value two is 2. value three is 3
+
+    !!! Assignment.  'place' may index with 'at'.
+    set mutable_one to 5
+    set my value to 6
+    set collections.registry at 0 to "first"
+    set nested.frame.header to "deep"
+
+    expect mutable_one equals 5
+    say "a buffered line"
+    evaluate announce with nothing
+    append build Finding with path being "p", line being 1,
+        severity being "note", rule being "r" to findings
+
+    !!! --- when ---
+    when subject equals "" then
+        say "empty"
+    otherwise when subject equals "all" then
+        say "everything"
+    otherwise
+        say "something"
+    end when
+
+    !!! --- repeat: all six heads ---
+    repeat while mutable_one is greater than 0
+        set mutable_one to mutable_one minus 1
+    end repeat
+
+    repeat while value Outcome.failed holding reason is next_outcome with nothing
+        say reason
+    end repeat
+
+    repeat for each item in findings
+        say item.path
+    end repeat
+
+    repeat for each (name, count) in pairs
+        say name
+    end repeat
+
+    repeat for index from 0 to 9
+        say index
+    end repeat
+
+    repeat forever
+        stop repeating
+    end repeat
+
+    !!! --- consider: pattern matching, statement form ---
+    consider current_outcome
+        when Outcome.passed then
+            say "ok"
+        when Outcome.failed holding reason provided reason does not equal "" then
+            say reason
+        when Outcome.skipped holding finding then
+            begin block
+                say finding.path
+                say finding.rule
+            end block
+        when (0, 0) then
+            say "origin"
+        when negative 1 then
+            say "minus one"
+        when "literal text" then
+            say "matched text"
+        when anything_at_all then
+            say "a bare identifier BINDS the value -- it does not compare"
+        otherwise
+            say "unmatched"
+    end consider
+
+    !!! --- switch: equality, with FALLTHROUGH ---
+    switch severity_level
+        case 1 then
+            set mutable_one to mutable_one plus 1
+        case 2 then
+            set mutable_one to mutable_one plus 2
+            stop switching
+        case 0x10 then
+            say "hex label"
+        case "text-label" then
+            say "text label"
+        case Severity.warn then
+            say "payload-free choice variant"
+        otherwise
+            set mutable_one to 10
+    end switch
+
+    !!! --- attempt ---
+    attempt
+        evaluate risky with nothing
+    caught Finding as problem provided problem.line is greater than 0
+        say problem.path
+    caught anything as token
+        raise token again                 !!! rethrow the opaque token
+    always
+        say "cleanup runs on every exit path"
+    end attempt
+
+    !!! --- raise ---
+    raise Finding with path being "p", line being 1,
+        severity being "error", rule being "raised"
+
+    !!! --- memory ---
+    own variable buffer as number sized 1024
+    own scratch as number sized 16
+    borrow view from buffer
+    borrow writer from buffer exclusively
+    move buffer into sink
+    allocate raw as number sized 64
+    release raw
+
+    !!! --- misc ---
+    sleep for 100 milliseconds
+    assembly for subject is "nop" using mutable_one giving result_code
+    continue repeating
+    give 0
+end paragraph
+
+
+!!! --- 9. Expressions -- every operator, lowest precedence first ------------
+
+expression_zoo receives n as number, t as text returns boolean begin paragraph
+    value logical is n is greater than 0 or n is less than 0 and not (n equals 0)
+
+    !!! Comparisons: six, all word-spelled.
+    value c1 is n equals 1
+    value c2 is n does not equal 1
+    value c3 is n is less than 1
+    value c4 is n is greater than 1
+    value c5 is n is at most 1
+    value c6 is n is at least 1
+
+    !!! Bitwise and shifts.
+    value b1 is n bitwise and 0xFF
+    value b2 is n bitwise or 0x10
+    value b3 is n bitwise xor 0x01
+    value b4 is bitwise not n
+    value s1 is n shifted left by 2
+    value s2 is n shifted right by 2
+
+    !!! Arithmetic.  'minus' is subtraction; 'negative'/'minus' is negation.
+    value a1 is n plus 1 minus 2 times 3 over 4 remainder 5
+    value a2 is negative n
+    value a3 is minus n
+    value a4 is -42                     !!! '-' MUST touch the digit
+
+    !!! [ABUSE] A hyphen must be preceded AND followed by a letter.  'total-1'
+    !!! is a LEX ERROR at the hyphen -- deliberately, so the C habit of writing
+    !!! 'total - 1' fails with a message naming the rule instead of reporting an
+    !!! undefined name.  '-kind', 'kind-' and 'frame--kind' are all lex errors.
+    !!! value bad is n-1
+
+    !!! Postfix.
+    value p1 is findings at 0
+    value p2 is findings.0                      !!! tuple position
+    value p3 is result.0.1                      !!! nested projection
+    value p4 is announce with nothing
+    value p5 is tally with first being 1, second being 2, third being 3
+    value p6 is sum_all with more 1, 2, 3       !!! variadic tail
+    value p7 is dynamic_value becomes text      !!! 'anything' extraction
+    value p8 is Outcome.failed holding "reason"
+
+    !!! Primaries.
+    value q1 is the length of t
+    value q2 is the paragraph announce            !!! a paragraph as a value
+    value q3 is [1, 2, 3]
+    value q4 is (n)                               !!! grouping
+    value q5 is (n, n)                            !!! tuple
+    value q6 is build Finding with path being "p", line being 1,
+        severity being "note", rule being "r"
+    value q7 is reference to n
+    value q8 is apply double_it across findings
+    value q9 is now in milliseconds
+    value q10 is default_width of Measurement     !!! explicit type arguments
+
+    !!! Value forms.  A branch says 'give'; 'then' is NOT accepted here, and
+    !!! 'give' is NOT accepted as a bare statement here, so the statement and
+    !!! value forms cannot be silently confused -- one is always a parse error.
+    value w1 is when n is greater than 0 give "positive"
+        otherwise when n is less than 0 give "negative"
+        otherwise give "zero" end when
+
+    value w2 is consider current_outcome
+        when Outcome.passed give "ok"
+        otherwise give "not ok" end consider
+
+    value w3 is switch n
+        case 1 then
+        case 2 then
+            stop switching with "low"
+        otherwise
+            stop switching with "other"
+    end switch
+
+    !!! Anonymous paragraph.  Captures are REJECTED.
+    value fn is anonymous receives x as number returns number begin paragraph
+        give x times 2
+    end paragraph
+
+    !!! Query.  'collect' and the clause words are CONTEXTUAL exact words.
+    value selected is collect begin query;
+        from each f in findings;
+        where f.severity equals "error";
+        order by f.line descending;
+        skip 1;
+        take 10;
+        give f.path;
+    end query
+
+    give logical
+end paragraph
+
+
+!!! --- 10. Text -- and why there are no escapes ----------------------------
+
+text_zoo returns text begin paragraph
+    !!! Text has NO escape sequences.  A quoted literal is raw and
+    !!! single-line, so this means exactly what it says:
+    value windows_path is "C:\dir\file"
+
+    !!! A literal quote, newline or tab is a PREDEFINED TEXT VALUE concatenated
+    !!! with 'plus'.  No escaping syntax exists to get wrong.
+    value quoted is quote plus "inside quotes" plus quote
+    value two_lines is "first" plus newline plus "second"
+    value tabbed is "a" plus tab plus "b"
+
+    !!! Character literals do not exist: there is no 'letter' scalar, and
+    !!! removing the form removes an escaping surface.
+
+    !!! Formatted text.  '{expr}' is a hole, '{{' and '}}' are literal braces.
+    !!! Template holes in Matrix are NIL interpolation holes, NOT '{{ }}'.
+    value formatted_line is formatted "found {the length of findings} in {name}"
+    value braces is formatted "a literal {{brace}} and a hole {name}"
+
+    !!! A raw block.  Terminated by a line whose only content is 'end text'.
+    !!! Common leading indentation is removed, deeper indentation kept, and
+    !!! leading and trailing blank lines dropped.  '{braces}' stay LITERAL.
+    value block is begin text
+        This is raw.
+            This line keeps its deeper indentation.
+        Braces like {this} are literal here.
+        Backslashes \n \t are two characters each.
+    end text
+
+    !!! [ABUSE] A text block CANNOT contain a line that is exactly 'end text'.
+    !!! The terminator match ignores indentation and spacing between the words,
+    !!! so even an indented 'end  text' closes it.  Concatenate with 'plus'.
+
+    !!! [BROKEN] 'formatted begin text' -- the multi-line formatted literal, the
+    !!! "raw block with holes".  MATRIX-GUIDE.md documents it; this SDK REJECTS
+    !!! it with MX0104.  Confirmed on a three-line reproducer, not inferred.
+    !!! Multi-line text with holes must be built by concatenation.
+    !!! value broken is formatted begin text
+    !!!     hello {name}
+    !!! end text
+
+    !!! Markup.  NIL-0027.  Holes carry the context's escaping, which the
+    !!! author never spells.  Rendering never executes.
+    value page is begin markup
+        <section class="findings">
+            {when any_findings}
+            <ul>
+                {repeat for each f in findings}
+                <li>{f.path}</li>
+                {end repeat}
+            </ul>
+            {otherwise}
+            <p>No findings.</p>
+            {end when}
+            <aside>{raw trusted_fragment}</aside>
+        </section>
+    end markup
+
+    give block
+end paragraph
+
+
+!!! --- 11. Patterns ---------------------------------------------------------
+
+public repo_name begin pattern
+    start of input
+    literal "exec-"
+    capture project matching one or more ascii letters
+    zero or more begin pattern
+        literal "-"
+        capture segment matching one or more ascii letters
+    end pattern
+    end of input
+end pattern
+
+public version_tag begin pattern
+    literal "v"
+    capture major matching one or more ascii digits
+    optional begin pattern
+        literal "-rc."
+        capture candidate matching one or more ascii digits
+    end pattern
+end pattern
+
+public pattern_atom_zoo begin pattern
+    literal "x"
+    literal newline
+    literal tab
+    literal quote
+    ascii digit
+    ascii digits
+    ascii letter
+    ascii letters
+    ascii whitespace
+    any character
+    character from "a" through "z"
+    capture named matching any character
+    require next to match literal "y"
+    require next not to match literal "z"
+    one or more any character
+    zero or more any character
+    optional any character
+    between 1 and 4 any character
+    exactly 3 any character
+    fewest one or more any character
+    either literal "a" or literal "b" or literal "c"
+end pattern
+
+
+!!! --- 12. Tests -------------------------------------------------------------
+
+copyright_is_enforced begin test
+    value outcome is CopyrightGate.run with subject being ""
+    expect outcome equals Outcome.failed holding "empty subject"
+end test
+
+
+!!! --- 13. Interop ----------------------------------------------------------
+!!! Declaration only.  The underlying implementation is deliberately absent --
+!!! an annotation does NOT provide one, and the named provider must exist on
+!!! every claimed route.
+
+@interop(language="c", symbol="djinn_seal")
+seal_native receives plaintext as text, key_id as text returns override integer
+
+@interop(language="rust", symbol="djinn_scan")
+scan_native receives root as text returns override integer
+
+@interop(language="python", module="djinn.shim", symbol="render")
+render_native receives document as text returns text
+
+@intrinsic("process.spawn")
+spawn receives command as text returns override integer
+!!! [ABUSE] There is NO subprocess intrinsic in NIL.  No 'process.*', 'exec.*'
+!!! or 'command.*' exists -- checked, not assumed.  The declaration above
+!!! compiles and can never link.  This is exactly the shape of a tool that
+!!! claims a capability it does not have, and it is why 'execute graph' cannot
+!!! invoke 'nilspanner' and a shell script is the bridge.
+
+
+!!! --- 14. Known-hostile corners --------------------------------------------
+
+hazards begin paragraph
+    !!! [BROKEN] 'write_error' (console.error) emits NO trailing newline, and
+    !!! 'say' is buffered while it is not.  A report followed by an error
+    !!! printed the ERROR FIRST.  Flush before writing an error.  Seventeen
+    !!! call sites were fixed for the newline and twenty for the flush.
+    evaluate flush with nothing
+    evaluate write_error with message being "failed" plus newline
+
+    !!! [BROKEN] A 'void' in a compiler diagnostic renders as 'nothing'.
+    !!! Cosmetic only -- the string is stored and printed correctly at runtime.
+
+    !!! [BROKEN] 'config_data' cannot be lowered natively.
+    !!! nil.std.system.parse_config returns an array-of-struct, which fails
+    !!! with 'unsupported native handle layout'.
+
+    !!! [ABUSE] 'file.exists' answers FALSE FOR A DIRECTORY.  True for a
+    !!! regular file only.  This silently broke every directory-presence check
+    !!! in the canon template's CLI.
+
+    !!! [ABUSE] The 'dir.*' family has NO NATIVE LOWERING.  Implemented in the
+    !!! VM, rejected by the native backend outright.  A natively built tool
+    !!! cannot create or enumerate a directory.  A VM bundle can -- measured.
+
+    !!! Results are tested with '.is_ok with nothing', not only unwrapped.
+    value attempt_result is risky with nothing
+    when attempt_result.is_ok with nothing then
+        say attempt_result.unwrap with nothing
+    otherwise
+        say attempt_result.unwrap_or with fallback being "default"
+    end when
+
+    !!! [ABUSE] Unbracketed 'consider' arms end at the next when/otherwise/end
+    !!! consider.  A nested 'when' STATEMENT inside an arm therefore needs an
+    !!! explicit 'begin block' body, or the arm ends where the author did not
+    !!! expect.
+    consider current_outcome
+        when Outcome.passed then
+            begin block
+                when scan_count is greater than 0 then
+                    say "nested when needs the block"
+                end when
+            end block
+        otherwise
+            say "otherwise"
+    end consider
+
+    !!! [ABUSE] 'give' inside a switch case returns from the enclosing
+    !!! PARAGRAPH.  It does not yield a switch value.  'stop switching with'
+    !!! does that.  The two read almost identically at a glance.
+
+    !!! [ABUSE] Matrix's 'stop switching' targets the nearest switch EVEN
+    !!! ACROSS an intervening loop, while its loop exits target the nearest
+    !!! loop.  Ny's 'break value' cannot cross a loop to reach a switch.  The
+    !!! two languages differ here, in a way that is invisible on the page.
+
+    give nothing
+end paragraph
+
+!!! Comments: '!!!' runs to end of line.  There is NO block form.  A bare '!!!'
+!!! is an empty comment line.
+!!!
+!!! A draft offered a block form opened and closed by a line that is exactly
+!!! '!!!'.  It cannot coexist with the line form: a bare '!!!' written as a
+!!! blank line inside a run of comments is indistinguishable from a delimiter.
+!!! Writing one sample produced 25 such lines before the collision was noticed.
