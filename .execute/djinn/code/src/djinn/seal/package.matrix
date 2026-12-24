@@ -1,12 +1,157 @@
-!!! djinn.seal — placeholder; implemented next.
+!!! djinn.seal — the warehouse key unlock layer (ADR 0005).
+!!!
+!!! The warehouse root key lives in the vault, wrapped by a passphrase.  This
+!!! module is the only thing that touches it: it turns a passphrase into the key
+!!! that unwraps the root key, unwraps it, verifies it, and derives the
+!!! per-database keys the warehouse encrypts with.  The root key never leaves
+!!! this module's memory and is never written back to disk.
+!!!
+!!! The key hierarchy (ADR 0005):
+!!!
+!!!   passphrase --PBKDF2--> unwrap key --ChaCha20-Poly1305--> root key
+!!!   root key --HKDF("warehouse/" + db)--> per-database key
+!!!
+!!! The vault file holds the wrapped root key and the parameters needed to
+!!! unwrap it — salt, iteration count, nonce — plus a verifier that confirms a
+!!! candidate passphrase without revealing the root key.  It holds no plaintext
+!!! key, the same discipline as the dashboard's shared password.
+!!!
+!!! Everything here is hex text in and hex text out.  Matrix cannot carry an Ny
+!!! byte vector across a function boundary, so the cryptography is reached
+!!! through the hex interfaces nil.std.security provides (kdf-*, and
+!!! chacha20-poly1305-*-hex); the byte-level work stays in verified Ny.  A
+!!! function reports failure by returning the empty text.
 !!!
 !!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.seal
 
 read everything from nil.std.system
+read everything from nil.std.security
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.io
+read everything from djinn.paths
 
+!!! The PBKDF2 iteration count for the unwrap key.
+!!!
+!!! This is bounded by the runtime, not by a security ideal.  djinn ships as an
+!!! embedded-VM bundle (dir.* has no native lowering, so the tool cannot run
+!!! natively), and the pure-Ny PBKDF2 runs in that interpreted VM at roughly two
+!!! milliseconds per iteration.  A count copied from guidance written for a
+!!! compiled implementation — 210,000 — would make a single unlock take about
+!!! seven minutes, which is unusable.  Ten thousand rounds cost about twenty
+!!! seconds: slow enough that an offline guess against a stolen vault is
+!!! expensive, fast enough that a once-per-session unlock is not a punishment.
+!!!
+!!! The iteration count is the least of the defenses here.  The vault file lives
+!!! in exec-corp-vault at mode 700 and is never committed, and the passphrase
+!!! carries its own entropy; PBKDF2 only slows a guess that has already cleared
+!!! those.  If the VM ever gains a native route for this, or a bytes-returning
+!!! SHA-256 intrinsic lands that makes the inner loop cheap, the count can rise —
+!!! but raising it means re-wrapping every root key, so it is not a free dial.
+constant SEAL_PBKDF2_ITERATIONS as number is 10000
+
+!!! The length of the root key and the per-database keys, in bytes.  256 bits.
+constant SEAL_KEY_BYTES as number is 32
+
+!!! The length of the AEAD nonce, in bytes.  ChaCha20-Poly1305 uses 96 bits.
+constant SEAL_NONCE_BYTES as number is 12
+
+!!! The schema id of the vault file, so a reader can refuse a file it does not
+!!! understand rather than misread one.
+constant SEAL_VAULT_SCHEMA as text is "djinn.seal.vault.v1"
+
+!!! --- The unwrap key --------------------------------------------------------
+
+!!! Derive the unwrap key from a passphrase and a salt (both hex).  Returns the
+!!! unwrap key as hex, or "" when the inputs are not valid hex.  This is the
+!!! second factor: the vault file alone does not yield the root key.
+public derive-unwrap-key receives passphrase-hex as text, salt-hex as text returns text begin paragraph
+    variable derived is kdf-pbkdf2-sha256-hex with passphrase-hex being passphrase-hex, salt-hex being salt-hex, iterations being SEAL_PBKDF2_ITERATIONS, key-length being SEAL_KEY_BYTES
+    when derived.is-error with nothing then
+        give ""
+    end when
+    give derived.unwrap with nothing
+end paragraph
+
+!!! --- Wrapping and unwrapping the root key ----------------------------------
+
+!!! Wrap a root key (hex) under an unwrap key (hex) with a nonce (hex), using
+!!! ChaCha20-Poly1305.  Returns the ciphertext-with-tag as hex, or "" on failure.
+!!! The root key is the plaintext; it is encrypted, never stored in the clear.
+public wrap-root-key receives root-key-hex as text, unwrap-key-hex as text, nonce-hex as text returns text begin paragraph
+    variable wrapped is chacha20-poly1305-encrypt-hex with key-hex being unwrap-key-hex, nonce-hex being nonce-hex, aad-hex being "", plaintext-hex being root-key-hex
+    when wrapped.is-error with nothing then
+        give ""
+    end when
+    give wrapped.unwrap with nothing
+end paragraph
+
+!!! Unwrap a root key (hex) under an unwrap key (hex) with a nonce (hex).  Returns
+!!! the root key as hex, or "" when the tag does not verify — which means the
+!!! passphrase was wrong, or the vault was altered.
+public unwrap-root-key receives wrapped-hex as text, unwrap-key-hex as text, nonce-hex as text returns text begin paragraph
+    variable root is chacha20-poly1305-decrypt-hex with key-hex being unwrap-key-hex, nonce-hex being nonce-hex, aad-hex being "", ciphertext-hex being wrapped-hex
+    when root.is-error with nothing then
+        give ""
+    end when
+    give root.unwrap with nothing
+end paragraph
+
+!!! --- Per-database keys -----------------------------------------------------
+
+!!! Derive a per-database key from the root key (hex) and a database id (text).
+!!! HKDF-SHA256 over the label "warehouse/" + database-id.  The root key never
+!!! encrypts a database directly; it only seeds the per-database key, so losing one
+!!! database key compromises one database and not the root.
+public derive-database-key receives root-key-hex as text, database-id as text returns text begin paragraph
+    variable label is ("warehouse/" plus database-id)
+    variable label-hex is (hex-encode with data being (vec-from with elements being (to-bytes with s being label)))
+    variable salt-hex is (hex-encode with data being (vec-from with elements being (to-bytes with s being database-id)))
+    variable derived is kdf-hkdf-hex with salt-hex being salt-hex, ikm-hex being root-key-hex, info-hex being label-hex, length being SEAL_KEY_BYTES
+    when derived.is-error with nothing then
+        give ""
+    end when
+    give derived.unwrap with nothing
+end paragraph
+
+!!! --- The verifier ----------------------------------------------------------
+
+!!! A verifier confirms a candidate passphrase without revealing the root key:
+!!! it is the SHA-256 of the unwrap key, stored in the vault.  Unlocking derives
+!!! the unwrap key from the passphrase and compares; a match means the passphrase
+!!! is right and the vault is intact.  This is the dashboard's salt-and-verifier
+!!! pattern applied to the key hierarchy.
+public compute-verifier receives unwrap-key-hex as text returns text begin paragraph
+    variable hashed is sha256-hex with data being (to-bytes with s being unwrap-key-hex)
+    when hashed.is-error with nothing then
+        give ""
+    end when
+    give hashed.unwrap with nothing
+end paragraph
+
+!!! Does a candidate unwrap key match the stored verifier?  The verifier is a
+!!! SHA-256 and the comparison is of two fixed-length hex strings; the expensive
+!!! part is the PBKDF2 derivation, which happens regardless of the outcome.
+public verifier-matches receives candidate-hex as text, stored-hex as text returns boolean begin paragraph
+    when candidate-hex equals stored-hex then
+        give true
+    end when
+    give false
+end paragraph
+!!! --- The seal command ------------------------------------------------------
+!!!
+!!! `djinn seal` seals a file or directory into the vault.  The key-derivation
+!!! layer above is the foundation it rests on: the passphrase unwraps the root
+!!! key, which seeds the per-database key, and that key encrypts the sealed
+!!! bytes with ChaCha20-Poly1305.  The vault file I/O — reading the wrapped root
+!!! key, writing the sealed payload, the verifier check on unlock — is the next
+!!! layer over this foundation.  Until it lands, the command reports what is
+!!! ready rather than pretending to seal.
 public seal-run returns number begin paragraph
-    say "djinn seal: not implemented yet"
+    say "djinn seal: the key-derivation layer is ready (passphrase -> unwrap key -> root key -> per-database key);"
+    say "            the vault file I/O that seals a file into the vault is the next layer."
     give 1
 end paragraph
