@@ -1,0 +1,128 @@
+!!! djinn-dash — the dashboard server.
+!!!
+!!! A second entry point beside `djinn.an` rather than a subcommand on it, for
+!!! one reason that is a language fact: **NIL has no subprocess intrinsic at
+!!! all.**  One NIL tool cannot invoke another, so `djinn dashboard` could not
+!!! start a server process even if it wanted to -- it would have to *be* the
+!!! server, and that drags nil-web onto the CLI's import path for a command
+!!! most CLI users never run.
+!!!
+!!! It serves on loopback by default.  A shared password with no identities
+!!! behind it is sound for a local pipeline view and is not sound for anything
+!!! reachable from a network, so the default is the safe one and widening it
+!!! is a deliberate edit to djinn-http/dashboard.nildata.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.dashboard.main
+
+read nil.std.core
+read nil.std.io
+read nil.std.text
+read everything from nil.std.system
+read everything from nilweb.http.headers
+read everything from nilweb.http.request
+read everything from nilweb.server.engine
+read everything from nilweb.template.render
+read everything from nilweb.time.clock
+read everything from nilweb.session.session
+read everything from djinn.http.dashboard
+read everything from djinn.http.config
+
+
+constant pass-timeout-ms as number is 1000
+
+
+!!! --- Say whether the connection is being kept.
+!!!
+!!! A keep-alive response must say so, and one that ends the connection must
+!!! say that too: a client left to guess will guess, and a client that guesses
+!!! wrong either hangs on a closed socket or sends its next request into one.
+!!!
+!!! Inserted after the status line rather than built into the response record,
+!!! because whether the connection is kept is the loop's decision and not the
+!!! handler's.  nil-web keeps its own copy private to its demonstration, so
+!!! this is a second one rather than an import.
+
+with-connection-header receives response-text as text, keeping as boolean returns text begin paragraph
+    value marker is crlf with nothing
+    value cut is nil.std.text::index_of with s being response-text, needle being marker
+    when cut is less than 0 then
+        give response-text
+    end when
+    value line-end is cut plus (nil.std.text::length with s being marker)
+    value status-line is nil.std.text::substring with s being response-text, start being 0,
+        length being line-end
+    value rest is nil.std.text::substring with s being response-text, start being line-end,
+        length being ((nil.std.text::length with s being response-text) minus line-end)
+    value stated is when keeping give "Connection: keep-alive" otherwise give "Connection: close" end when
+    give status-line plus stated plus marker plus rest
+end paragraph
+
+
+main returns number begin paragraph
+    value config-path is when (arg_count with nothing) is greater than 0
+        give arg with index being 0
+        otherwise give "djinn-http/dashboard.nildata"
+    end when
+
+    value held is load-settings with path being config-path
+    when not (held.complaint equals "") then
+        evaluate write_error with s being ("djinn-dash: " plus held.complaint plus newline)
+        give 1
+    end when
+    when not held.loaded then
+        say "djinn-dash: no configuration at " plus config-path plus "; using defaults"
+    end when
+
+    evaluate configure with held being held
+
+    when held.verifier equals "" then
+        say ""
+        say "  !!   No password is configured, so every sign-in will be refused."
+        say "       Set auth.salt, auth.rounds and auth.verifier in " plus config-path plus "."
+        say ""
+    end when
+
+    variable server is start-engine with host being held.host, port being held.port, limit being 64
+    when not server.live then
+        evaluate write_error with s being ("djinn-dash could not listen: " plus server.complaint plus newline)
+        give 1
+    end when
+
+    !!! Templates are re-read while the design is still moving.  Freezing the
+    !!! cache costs a filesystem call per page and saves an edit-reload cycle,
+    !!! which is the wrong trade for a work in progress.
+    evaluate freeze-cache with frozen being false
+
+    say "djinn dashboard on http://" plus held.host plus ":" plus (held.port becomes text) plus "/"
+    say "  templates  " plus held.template-root
+    say "  assets     " plus held.public-root
+    say "  cdn        " plus held.cdn-root
+    say "  auth       shared password, " plus (held.rounds becomes text) plus " rounds"
+    say "Ctrl-C to stop."
+
+    repeat forever
+        value ready is pump with server being server, timeout being pass-timeout-ms
+        when ready.found then
+            value request is parse-request with raw being ready.request
+            value reply-text is answer-parsed with request being request
+            evaluate reply with server being server, handle being ready.handle,
+                response being (with-connection-header with response-text being reply-text,
+                    keeping being ready.keep-alive),
+                keep-open being ready.keep-alive
+        end when
+        when not ready.found then
+            !!! An idle pass is the one moment when closing stalled
+            !!! connections costs nobody any latency.
+            evaluate sweep-idle with server being server
+            when not (server.complaint equals "") then
+                say "loop: " plus server.complaint
+                set server.complaint to ""
+            end when
+        end when
+    end repeat
+
+    evaluate stop-engine with server being server
+    give 0
+end paragraph

@@ -1,0 +1,12 @@
+<%@ layout "layouts/main.nilhtml" %>
+<div class="part">
+  <h2>Managed areas</h2>
+  <table class="rows">
+    <tr><th>Area</th><th>Present</th><th>The one rule</th></tr>
+<% for area in areas %>    <tr>
+      <td class="mono"><%= area.name %></td>
+      <td><span class="state <%= area.mark %>"><%= area.state %></span></td>
+      <td><%= area.rule %></td>
+    </tr>
+<% end %>  </table>
+</div>

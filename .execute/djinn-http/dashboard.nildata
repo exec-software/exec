@@ -1,0 +1,16 @@
+nildata 1
+object
+  schema is "djinn.dashboard.v1"
+  host is "127.0.0.1"
+  port is 8730
+  templateRoot is "djinn-http/web"
+  publicRoot is "djinn-http/web/public"
+  cdnRoot is "djinn-cdn"
+  secureCookies is false
+  auth is an object
+    kind is "shared-password"
+    salt is "55ae1df45c806a22034a2c21fd994f34"
+    rounds is 150
+    verifier is "37370f85f720c5c28ee607a26c58e23b6933590512c8e085e0810164297e84bb"
+  end object
+end object

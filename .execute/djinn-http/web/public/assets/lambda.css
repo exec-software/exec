@@ -1,0 +1,312 @@
+/*
+ * The Djinn dashboard, in Lambda.
+ *
+ * Roles, not values, per LAM-0002 -- the names and the numbers are Lambda's
+ * (exec-antimatter/lambda/ui/theme.css) and nothing here invents a colour.
+ * Dark is the variant; light is the one that was designed first.
+ *
+ * The rule that shapes everything below, and the one most worth stating
+ * because it is the opposite of what a dashboard normally does: **there are
+ * almost no containers.** No cards, no panel borders, no headers, no rounded
+ * rectangles. Labels and figures sit on the field, and hierarchy comes from
+ * size and opacity. A reader takes the important things first and finds the
+ * rest by looking harder.
+ *
+ * Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+ */
+
+.lambda {
+  --lam-field: 42 40 38;
+  --lam-field-edge: 28 26 24;
+  --lam-line: 120 116 110;
+  --lam-ink: 232 229 224;
+  --lam-ink-dim: 150 146 140;
+  --lam-accent: 196 78 58;
+  --lam-accent-ink: 255 250 248;
+  --lam-vignette: 0.42;
+}
+
+.lambda[data-lambda-theme='light'] {
+  --lam-field: 238 235 229;
+  --lam-field-edge: 206 201 192;
+  --lam-line: 150 145 138;
+  --lam-ink: 72 68 64;
+  --lam-ink-dim: 150 145 138;
+  --lam-accent: 158 58 48;
+  --lam-accent-ink: 250 246 243;
+  --lam-vignette: 0.3;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  font: 400 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: rgb(var(--lam-field));
+  color: rgb(var(--lam-ink));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The field, softly vignetted toward the edges. Carries no texture. */
+.lambda {
+  position: relative;
+  min-height: 100%;
+}
+.lambda::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 45%,
+    rgb(var(--lam-field-edge) / var(--lam-vignette)) 100%
+  );
+}
+
+/* Hierarchy is size and opacity. These three are the whole type system. */
+.lam-ink { color: rgb(var(--lam-ink)); }
+.lam-dim { color: rgb(var(--lam-ink-dim)); }
+.lam-accent { color: rgb(var(--lam-accent)); }
+
+.lam-figures { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.lam-display {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  font-weight: 300;
+}
+
+a { color: rgb(var(--lam-accent)); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* ---- The bar. One, at the top, built the way a DAW builds one: small
+   controls of equal weight, grouped, with a hairline between groups. A control
+   is dim at rest and lit in the accent when it is doing something. ---- */
+
+.bar {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  padding: 14px 28px;
+  border-bottom: 1px solid rgb(var(--lam-line) / 0.25);
+}
+.bar .mark {
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgb(var(--lam-ink-dim));
+}
+.bar .mark strong { color: rgb(var(--lam-accent)); font-weight: 500; }
+.bar nav { display: flex; gap: 16px; margin-left: 8px; }
+.bar nav a {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: rgb(var(--lam-ink-dim));
+  text-decoration: none;
+}
+.bar nav a:hover { color: rgb(var(--lam-ink)); text-decoration: none; }
+.bar nav a.on { color: rgb(var(--lam-accent)); }
+.bar .away { margin-left: auto; font-size: 12px; color: rgb(var(--lam-ink-dim)); }
+
+main { padding: 36px 28px 72px; max-width: 1100px; }
+
+/* A section is a hairline and a quiet label. Not a panel. */
+.part { margin: 0 0 44px; }
+.part > h2 {
+  margin: 0 0 18px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgb(var(--lam-line) / 0.2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: rgb(var(--lam-ink-dim));
+}
+
+/* ---- Readings. The number is the largest thing; the label and the unit are
+   barely there. No box around any of it. ---- */
+
+.readings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 30px 34px;
+}
+.reading .label {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(var(--lam-ink-dim));
+}
+.reading .figure {
+  margin-top: 5px;
+  font-size: 30px;
+  line-height: 1.1;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.reading .unit { font-size: 12px; color: rgb(var(--lam-ink-dim)); letter-spacing: 0.06em; }
+.reading.live .figure { color: rgb(var(--lam-accent)); }
+
+/* ---- A bar reading is two rectangles. No border, no radius, no gradient. ---- */
+
+.meter { margin-top: 9px; height: 3px; background: rgb(var(--lam-line) / 0.22); }
+.meter > span { display: block; height: 100%; background: rgb(var(--lam-accent)); }
+
+/* ---- Rows. Typeset, not boxed: the only lines are the hairlines between. ---- */
+
+.rows { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rows th {
+  text-align: left;
+  padding: 0 14px 7px 0;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(var(--lam-ink-dim));
+  border-bottom: 1px solid rgb(var(--lam-line) / 0.2);
+}
+.rows td {
+  padding: 9px 14px 9px 0;
+  border-bottom: 1px solid rgb(var(--lam-line) / 0.1);
+  vertical-align: baseline;
+}
+.rows td.n { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.rows td .note { display: block; font-size: 12px; color: rgb(var(--lam-ink-dim)); }
+.rows tr:hover td { background: rgb(var(--lam-ink) / 0.025); }
+
+/* A state is a word in the accent or a word that is dim. Nothing is a pill. */
+.state { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
+.state.on { color: rgb(var(--lam-accent)); }
+.state.off { color: rgb(var(--lam-ink-dim)); }
+
+code, .mono {
+  font-family: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, monospace;
+  font-size: 12.5px;
+}
+
+/* ---- Sign-in.
+   The one place a shape is needed, and it is drawn the way LAM-0002 says to
+   draw one: four corner marks with nothing joining them. The eye closes the
+   rectangle, and nothing promises a window. ---- */
+
+.gate {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.gate .inner { position: relative; width: min(390px, 100%); padding: 40px 38px; }
+.gate .inner::before,
+.gate .inner::after,
+.gate .corner-b::before,
+.gate .corner-b::after {
+  content: '';
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border: 0 solid rgb(var(--lam-line) / 0.6);
+}
+.gate .inner::before { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+.gate .inner::after { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+.gate .corner-b::before { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+.gate .corner-b::after { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+
+.gate .sigil {
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: rgb(var(--lam-ink-dim));
+  text-align: center;
+}
+.gate h1 {
+  margin: 12px 0 30px;
+  font-size: 27px;
+  font-weight: 300;
+  letter-spacing: 0.16em;
+  text-align: center;
+}
+.gate h1 span { color: rgb(var(--lam-accent)); }
+
+label.field { display: block; }
+label.field .label {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(var(--lam-ink-dim));
+}
+
+/* A control is the colour of the field rather than transparent: on a flat
+   field they are indistinguishable, and unlike transparent it is a colour
+   a browser-drawn list can inherit. */
+input[type=password], input[type=text] {
+  width: 100%;
+  margin-top: 7px;
+  padding: 10px 12px;
+  font: inherit;
+  letter-spacing: 0.08em;
+  color: rgb(var(--lam-ink));
+  background: rgb(var(--lam-field));
+  border: 0;
+  border-bottom: 1px solid rgb(var(--lam-line) / 0.5);
+  outline: none;
+}
+input[type=password]:focus, input[type=text]:focus {
+  border-bottom-color: rgb(var(--lam-accent));
+}
+
+button {
+  width: 100%;
+  margin-top: 24px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(var(--lam-ink-dim));
+  background: transparent;
+  border: 1px solid rgb(var(--lam-line) / 0.45);
+  cursor: pointer;
+}
+button:hover {
+  color: rgb(var(--lam-accent-ink));
+  background: rgb(var(--lam-accent));
+  border-color: rgb(var(--lam-accent));
+}
+
+/* Hazard markings used as information, not decoration -- the Half-Life
+   register. A refusal is a reading, so it is a line in the accent. */
+.refused {
+  margin-top: 20px;
+  padding-left: 11px;
+  border-left: 2px solid rgb(var(--lam-accent));
+  font-size: 13px;
+  color: rgb(var(--lam-ink));
+}
+.aside { margin-top: 26px; font-size: 12px; color: rgb(var(--lam-ink-dim)); text-align: center; }
+
+/* The house motif: one orbit, slow, the only thing that moves on an idle
+   screen. One ring and not two crossed ones -- crossed orbits read as a
+   smudge at this size, which is a finding from LAM-0002 and not a taste. */
+.orbit { display: block; margin: 0 auto 4px; }
+.orbit ellipse { fill: none; stroke: rgb(var(--lam-accent) / 0.55); stroke-width: 1; }
+.orbit circle { fill: rgb(var(--lam-accent)); }
+.orbit .spin { transform-origin: 16px 16px; animation: lam-orbit 14s linear infinite; }
+
+@keyframes lam-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit .spin { animation: none; }
+}
+
+footer {
+  padding: 16px 28px 30px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgb(var(--lam-ink-dim));
+}

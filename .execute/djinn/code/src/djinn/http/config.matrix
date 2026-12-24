@@ -1,0 +1,182 @@
+!!! djinn.http.config — the dashboard's settings, from nildata.
+!!!
+!!! nildata rather than JSON or a format of our own, because it is the house
+!!! format and loading one never evaluates, imports or interpolates anything
+!!! (NIL-0017).  A configuration file that can run code is a configuration
+!!! file that is part of the attack surface.
+!!!
+!!! A missing file is not an error -- the defaults start a working server on
+!!! loopback with no password configured, which refuses every sign-in.  A file
+!!! that is *there* and will not parse is a different matter and is said
+!!! plainly, because starting while silently ignoring a file somebody wrote is
+!!! worse than either refusing or obeying.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.http.config
+
+read nil.std.core
+read nil.std.io
+read nil.std.nildata
+
+
+public dashboard-settings begin record
+    field host as text
+    field port as number
+    field template-root as text
+    field public-root as text
+    field cdn-root as text
+    field secure-cookies as boolean
+    field salt as text
+    field rounds as number
+    field verifier as text
+    field loaded as boolean
+    field complaint as text
+end record
+
+
+public default-settings returns dashboard-settings begin paragraph
+    give build dashboard-settings with
+        host being "127.0.0.1", port being 8730,
+        template-root being "djinn-http/web",
+        public-root being "djinn-http/web/public",
+        cdn-root being "djinn-cdn",
+        secure-cookies being false,
+        salt being "", rounds being 150, verifier being "",
+        loaded being false, complaint being ""
+end paragraph
+
+
+refused receives complaint as text returns dashboard-settings begin paragraph
+    variable fallback is default-settings with nothing
+    set fallback.complaint to complaint
+    give fallback
+end paragraph
+
+
+text-at receives holder as nil.std.nildata.Value, key as text, fallback as text returns text begin paragraph
+    value found is nil.std.nildata::object_get with `value` being holder, key being key
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    value shown is nil.std.nildata::text_value with `value` being held
+                    consider shown
+                        when Result.Ok holding out then give out
+                        otherwise give fallback
+                    end consider
+                end block
+                otherwise give fallback
+            end consider
+        end block
+        otherwise give fallback
+    end consider
+end paragraph
+
+
+number-at receives holder as nil.std.nildata.Value, key as text, fallback as number returns number begin paragraph
+    value found is nil.std.nildata::object_get with `value` being holder, key being key
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    value amount is nil.std.nildata::as_i64 with `value` being held
+                    consider amount
+                        when Result.Ok holding out then give out
+                        otherwise give fallback
+                    end consider
+                end block
+                otherwise give fallback
+            end consider
+        end block
+        otherwise give fallback
+    end consider
+end paragraph
+
+
+flag-at receives holder as nil.std.nildata.Value, key as text, fallback as boolean returns boolean begin paragraph
+    value found is nil.std.nildata::object_get with `value` being holder, key being key
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    value shown is nil.std.nildata::bool_value with `value` being held
+                    consider shown
+                        when Result.Ok holding out then give out
+                        otherwise give fallback
+                    end consider
+                end block
+                otherwise give fallback
+            end consider
+        end block
+        otherwise give fallback
+    end consider
+end paragraph
+
+
+!!! --- Read the file, or say why not.
+
+public load-settings receives path as text returns dashboard-settings begin paragraph
+    value reading is nil.std.io::read_text with path being path
+    variable source as text is ""
+    variable present as boolean is false
+    consider reading
+        when Result.Ok holding body then begin block
+            set source to body
+            set present to true
+        end block
+        otherwise set present to false
+    end consider
+
+    when not present then
+        give default-settings with nothing
+    end when
+
+    value parsed is nil.std.nildata::loads with source being source
+    consider parsed
+        when Result.Error holding why then
+            give refused with complaint being ("the dashboard configuration did not parse: " plus why)
+        when Result.Ok holding root then begin block
+            value stated is text-at with holder being root, key being "schema", fallback being ""
+            when not (stated equals "") and not (stated equals "djinn.dashboard.v1") then
+                !!! Refused rather than read on a best-effort basis: a file
+                !!! declaring a schema this does not know may mean something
+                !!! different by the same key names.
+                give refused with complaint being ("unknown dashboard schema: " plus stated)
+            end when
+
+            variable built is default-settings with nothing
+            set built.host to text-at with holder being root, key being "host", fallback being built.host
+            set built.port to number-at with holder being root, key being "port", fallback being built.port
+            set built.template-root to text-at with holder being root, key being "templateRoot",
+                fallback being built.template-root
+            set built.public-root to text-at with holder being root, key being "publicRoot",
+                fallback being built.public-root
+            set built.cdn-root to text-at with holder being root, key being "cdnRoot",
+                fallback being built.cdn-root
+            set built.secure-cookies to flag-at with holder being root, key being "secureCookies",
+                fallback being built.secure-cookies
+
+            value auth-held is nil.std.nildata::object_get with `value` being root, key being "auth"
+            consider auth-held
+                when Result.Ok holding maybe then begin block
+                    consider maybe
+                        when Option.Some holding auth then begin block
+                            set built.salt to text-at with holder being auth, key being "salt", fallback being ""
+                            set built.rounds to number-at with holder being auth, key being "rounds",
+                                fallback being 150
+                            set built.verifier to text-at with holder being auth, key being "verifier",
+                                fallback being ""
+                        end block
+                        otherwise set built.verifier to ""
+                    end consider
+                end block
+                otherwise set built.verifier to ""
+            end consider
+
+            set built.loaded to true
+            give built
+        end block
+        otherwise give refused with complaint being "the dashboard configuration gave no answer"
+    end consider
+end paragraph

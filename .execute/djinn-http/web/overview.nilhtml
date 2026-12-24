@@ -1,0 +1,78 @@
+<%@ layout "layouts/main.nilhtml" %>
+<div class="part">
+  <h2>This project</h2>
+  <div class="readings">
+    <div class="reading">
+      <div class="label">Project</div>
+      <div class="figure"><%= project %></div>
+    </div>
+    <div class="reading">
+      <div class="label">Version</div>
+      <div class="figure lam-figures"><%= version %></div>
+    </div>
+    <div class="reading live">
+      <div class="label">Areas declared</div>
+      <div class="figure lam-figures"><%= area-count %></div>
+    </div>
+    <div class="reading">
+      <div class="label">Tags</div>
+      <div class="figure" style="font-size:19px"><%= tags %></div>
+    </div>
+  </div>
+</div>
+
+<div class="part">
+  <h2>Pipeline</h2>
+  <table class="rows">
+    <tr><th>Stage</th><th>State</th><th>What it is</th></tr>
+    <tr>
+      <td class="mono">djinn.an</td>
+      <td><span class="state on">built</span></td>
+      <td>the CLI &mdash; paths, inspect, version<span class="note">seal, vault, warehouse and graph are stubs and say so</span></td>
+    </tr>
+    <tr>
+      <td class="mono">goblin</td>
+      <td><span class="state on">front end</span></td>
+      <td>lexer, parser, tagged AST<span class="note">86 checks pass; no evaluator, nothing executes yet</span></td>
+    </tr>
+    <tr>
+      <td class="mono">dashboard</td>
+      <td><span class="state on">serving</span></td>
+      <td>this page<span class="note">nil-web on the NIL VM, Lambda theme, shared-password gate</span></td>
+    </tr>
+    <tr>
+      <td class="mono">webview</td>
+      <td><span class="state off">unbuilt</span></td>
+      <td>native window<span class="note">needs libgtk-4-dev and libwebkitgtk-6.0-dev; browser for now</span></td>
+    </tr>
+    <tr>
+      <td class="mono">enigma</td>
+      <td><span class="state off">not wired</span></td>
+      <td>sharded record store<span class="note">enigma.records.v1, 10 MB a shard; blocked on ADR 0005 for encryption at rest</span></td>
+    </tr>
+  </table>
+</div>
+
+<div class="part">
+  <h2>This session</h2>
+  <div class="readings">
+    <div class="reading">
+      <div class="label">Signed in as</div>
+      <div class="figure" style="font-size:15px" class="mono"><%= who %></div>
+    </div>
+    <div class="reading live">
+      <div class="label">Live sessions</div>
+      <div class="figure lam-figures"><%= sessions %></div>
+    </div>
+    <div class="reading">
+      <div class="label">Sign-in cost</div>
+      <div class="figure lam-figures">0.26<span class="unit"> s</span></div>
+      <div class="meter"><span style="width:26%"></span></div>
+    </div>
+    <div class="reading">
+      <div class="label">Password entropy</div>
+      <div class="figure lam-figures">156<span class="unit"> bits</span></div>
+      <div class="meter"><span style="width:100%"></span></div>
+    </div>
+  </div>
+</div>

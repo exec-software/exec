@@ -26,6 +26,43 @@ constant AREA_RUNTIME_LOGS as text is "logs"
 constant EXEC_DIR as text is ".execute"
 constant TOOL_EXE as text is "djinn.an"
 
+!!! --- Does a directory exist?
+!!!
+!!! nilstd has no `file.is_directory`, so this is assembled from the two
+!!! intrinsics that do exist.  Measured on this SDK, not assumed:
+!!!
+!!!   entry                 is_private_directory   file.exists
+!!!   directory, mode 0755  Ok(false)              false
+!!!   directory, mode 0700  Ok(true)               false
+!!!   regular file          Ok(false)              true
+!!!   nothing there         Error                  false
+!!!
+!!! `file.exists` answers for REGULAR FILES only -- it is false for every
+!!! directory -- while `is_private_directory` distinguishes "inspected it"
+!!! from "could not inspect it" and only reports the 0700 case as true.  So
+!!! an entry is a directory when it could be inspected and is not a regular
+!!! file.  The mode does not enter into it; that is the point.
+!!!
+!!! Limit, stated rather than discovered later: the final component is judged
+!!! without following it, so a symlink pointing at a directory answers false.
+!!! Nothing in the managed layout is a symlink, and a tool that silently
+!!! followed one while looking for the project root would be the worse bug.
+!!!
+!!! Owed upstream to the NIL framework: `file.is_directory` should exist.
+!!! Recorded in docs/roadmap.md.
+
+public directory-exists receives path as text returns boolean begin paragraph
+    when nil.std.io::exists with path being path then
+        !!! A regular file.  Settled, and no second call needed.
+        give false
+    end when
+    value inspected is nil.std.io::is_private_directory with path being path
+    consider inspected
+        when Result.Ok holding ignored then give true
+        when Result.Error holding why then give false
+    end consider
+end paragraph
+
 !!! Find the project root: walk up from the cwd until .execute/ exists.
 !!! A tool that cannot find its project cannot inspect it, so this is the
 !!! first thing every command does.

@@ -1,0 +1,16 @@
+<%@ layout "layouts/main.nilhtml" %>
+<div class="part">
+  <h2>CDN</h2>
+  <p class="lam-dim" style="max-width:62ch">
+    <code>djinn-cdn/</code> is served read-only through nil-web's rooted static
+    reader: every symlink below the root is refused, a strong ETag is the
+    SHA-256 of the exact bytes returned, and the cap is 2 MiB a file.
+  </p>
+  <table class="rows" style="margin-top:20px">
+    <tr><th>Path</th><th>Serves as</th></tr>
+<% for one in files %>    <tr>
+      <td class="mono"><a href="/cdn/<%= one.name %>"><%= one.name %></a></td>
+      <td class="lam-dim"><%= one.kind %></td>
+    </tr>
+<% end %>  </table>
+</div>

@@ -1,0 +1,79 @@
+!!! djinn.http.auth — the shared-password gate.
+!!!
+!!! The dashboard never stores the password.  It stores a salt, a round count
+!!! and a verifier, and checks a submission by recomputing the verifier:
+!!!
+!!!     h = sha256(salt ":" password)
+!!!     then rounds-1 more of  h = sha256(salt ":" h)
+!!!
+!!! All three stored values are safe to commit.  Recovering the password from
+!!! them means inverting SHA-256 or searching the whole key space.
+!!!
+!!! **Where the strength actually comes from, stated because it decides the
+!!! round count.**  Measured on this machine, the pure-Matrix SHA-256 costs
+!!! about 1.5 ms a round under the interpreter, so 150 rounds is 0.26 s -- what
+!!! a sign-in can afford, and far below the hundreds of thousands a password
+!!! hash would normally use.  That is deliberate and it is not where the
+!!! defence lives: stretching exists to make *guessing* expensive, and guessing
+!!! only threatens a password a human chose.  The dashboard's password is
+!!! machine-generated with 155.8 bits of entropy -- 24 characters drawn from a
+!!! 90-symbol alphabet -- so there is no shortlist to work through and the
+!!! rounds are a speed bump.
+!!!
+!!! The consequence is a rule rather than a caveat, and `minimum-length`
+!!! below enforces it: a short password is refused outright instead of being
+!!! stretched and quietly trusted.  150 rounds would not save one.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.http.auth
+
+read nil.std.core
+read nil.std.text
+read everything from nilweb.crypto.sha256
+
+
+!!! Below this, no round count is worth anything, so the answer is no.  The
+!!! generated password is 24 characters over a 90-symbol alphabet; a human
+!!! password is not what this gate is for.
+public minimum-length returns number begin paragraph
+    give 20
+end paragraph
+
+
+!!! --- Recompute the verifier for a candidate password.
+
+public verifier-for receives salt as text, rounds as number, secret as text returns text begin paragraph
+    variable h as text is sha256-hex with data being (salt plus ":" plus secret)
+    variable round as number is 1
+    repeat while round is less than rounds
+        set h to sha256-hex with data being (salt plus ":" plus h)
+        set round to round plus 1
+    end repeat
+    give h
+end paragraph
+
+
+!!! --- Is this the password?
+!!!
+!!! The comparison is `equals`, not a constant-time compare, and that is a
+!!! stated limit rather than an oversight.  Matrix has no constant-time
+!!! comparison, and a timing side channel here would leak the *verifier*
+!!! prefix, not the password -- and the verifier is already a committed,
+!!! public value.  An attacker who learns it still faces the hash.  If this
+!!! gate ever guards a per-user secret, that reasoning stops holding and the
+!!! comparison has to change with it.
+
+public accepts receives salt as text, rounds as number, verifier as text, offered as text
+    returns boolean begin paragraph
+    when (nil.std.text::length with s being offered) is less than (minimum-length with nothing) then
+        give false
+    end when
+    when verifier equals "" then
+        !!! No verifier configured means no password can be right.  An empty
+        !!! verifier must never mean "let anybody in", which is what comparing
+        !!! an unset field would do.
+        give false
+    end when
+    give (verifier-for with salt being salt, rounds being rounds, secret being offered) equals verifier
+end paragraph

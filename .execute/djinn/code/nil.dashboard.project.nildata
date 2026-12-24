@@ -1,0 +1,17 @@
+nildata 1
+object
+  schema is "nil.project.v1"
+  name is "djinn-dash"
+  entry is "src/dashboard-main.matrix"
+  includePaths is an array
+    item is "src"
+    item is "../../djinn-runtime/nil-web/src"
+  end array
+  sdkPath is "../../djinn-runtime/nil-sdk/bin/nilstd"
+  outputDirectory is "build"
+  analysis is an object
+    disabledRules is an array
+    end array
+    warningsAsErrors is false
+  end object
+end object

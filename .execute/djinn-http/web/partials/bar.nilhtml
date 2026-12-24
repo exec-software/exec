@@ -1,0 +1,9 @@
+<div class="bar">
+  <div class="mark"><strong>djinn</strong> dashboard</div>
+  <nav>
+    <a href="/" class="on">Overview</a>
+    <a href="/areas">Areas</a>
+    <a href="/cdn">CDN</a>
+  </nav>
+  <div class="away"><%= project %> &middot; <a href="/sign-out">sign out</a></div>
+</div>

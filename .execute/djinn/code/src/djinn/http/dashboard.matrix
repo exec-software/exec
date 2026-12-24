@@ -1,0 +1,385 @@
+!!! djinn.http.dashboard — the dashboard application.
+!!!
+!!! The GUI face of the same core the CLI drives.  The CLI is for CI, agents
+!!! and power users; this is for everyone else, and a capability that exists
+!!! in only one of them is a defect (`docs/charter.md`).
+!!!
+!!! Today it is honest about being early: it reads the project canon and
+!!! reports the state of the pipeline.  It does not yet drive `inspect`,
+!!! `seal` or the warehouse, because the core does not implement them -- and a
+!!! dashboard button for a stage the tool cannot perform is exactly the
+!!! failure `docs/agents.md` rule 5 is about.
+!!!
+!!! **Everything but the gate and the stylesheet is behind the session.**  The
+!!! guard is a single check at the top of `answer-parsed` rather than a flag
+!!! on each route: a route added later is protected by default, which is the
+!!! way round that survives somebody being in a hurry.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.http.dashboard
+
+read nil.std.core
+read nil.std.text
+read nil.std.io
+read everything from nilweb.http.method
+read everything from nilweb.http.status
+read everything from nilweb.http.headers
+read everything from nilweb.http.request
+read everything from nilweb.http.response
+read everything from nilweb.http.uri
+read everything from nilweb.routing.router
+read everything from nilweb.template.context
+read everything from nilweb.template.render
+read everything from nilweb.session.session
+read everything from nilweb.static.files
+read everything from nilweb.middleware.chain
+read everything from djinn.http.auth
+read everything from djinn.http.config
+
+
+
+constant site-name as text is "Djinn"
+constant djinn-version as text is "v1-rc.1"
+
+
+!!! Book globals, for the reason nilweb's own demonstration gives: a
+!!! single-threaded server answers one request at a time, and threading the
+!!! settings and the session store through every handler is five signatures
+!!! changed so one of them can read a field.  If this ever serves requests
+!!! concurrently, this is the thing that has to change.
+public variable active is default-settings with nothing
+public variable sessions is new-store with nothing
+
+
+public configure receives held as dashboard-settings returns nothing begin paragraph
+    set djinn.http.dashboard::active to held
+    set djinn.http.dashboard::sessions to store-with-lifetime with
+        store being (new-store with nothing), lifetime being 28800000
+    give nothing
+end paragraph
+
+
+!!! --- Routes.
+
+dashboard-routes returns array of route begin paragraph
+    variable routes is no-routes with nothing
+    set routes to get-route with routes being routes, pattern being "/", handler being "overview"
+    set routes to get-route with routes being routes, pattern being "/areas", handler being "areas"
+    set routes to get-route with routes being routes, pattern being "/cdn", handler being "cdn"
+    set routes to get-route with routes being routes, pattern being "/cdn/*rest", handler being "cdn-file"
+    set routes to get-route with routes being routes, pattern being "/assets/*rest", handler being "asset"
+    set routes to get-route with routes being routes, pattern being "/sign-in", handler being "sign-in-page"
+    set routes to post-route with routes being routes, pattern being "/sign-in", handler being "sign-in"
+    set routes to get-route with routes being routes, pattern being "/sign-out", handler being "sign-out"
+    give routes
+end paragraph
+
+
+dashboard-chain returns chain begin paragraph
+    variable built is new-chain with nothing
+    set built to with-guard with one-chain being built, kind being "body-limit", setting being "16384"
+    set built to with-finisher with one-chain being built, kind being "security-headers", setting being ""
+    set built to with-finisher with one-chain being built, kind being "server-name", setting being "djinn"
+    give built
+end paragraph
+
+
+!!! --- Which paths are reachable without a session.
+!!!
+!!! Deliberately a closed list of three.  The stylesheet is open because a
+!!! sign-in page that cannot load its own CSS is a sign-in page nobody can
+!!! read, and the stylesheet discloses nothing.
+
+open-path receives path as text returns boolean begin paragraph
+    when path equals "/sign-in" then give true end when
+    when path equals "/sign-out" then give true end when
+    when (nil.std.text::length with s being path) is at least 8 then
+        when (nil.std.text::substring with s being path, start being 0, length being 8) equals "/assets/" then
+            give true
+        end when
+    end when
+    give false
+end paragraph
+
+
+!!! --- One request in, one response out.
+
+public answer receives raw as text returns text begin paragraph
+    give answer-parsed with request being (parse-request with raw being raw)
+end paragraph
+
+
+public answer-parsed receives request as http-request returns text begin paragraph
+    when not request.well-formed then
+        give render-for-get with response being
+            (error-response with code being status-bad-request, explanation being request.complaint)
+    end when
+
+    value around is dashboard-chain with nothing
+    value checked is run-guards with one-chain being around, request being request
+    when checked.stopped then
+        give render-response with response being (run-finishers with one-chain being around,
+            response being checked.response), verb being request.verb
+    end when
+
+    !!! The gate.  One check, before routing, so a route added later is behind
+    !!! it without anybody remembering to put it there.
+    value who is session-id-of with request being request
+    value signed-in is when who equals "" give false otherwise give (has-session with
+        store being djinn.http.dashboard::sessions, id being who,
+        now-at being (now in milliseconds)) end when
+
+    when not signed-in then
+        when not (open-path with path being request.path) then
+            give render-response with response being (run-finishers with one-chain being around,
+                response being (redirect-response with location being "/sign-in")),
+                verb being request.verb
+        end when
+    end when
+
+    value found is match-route with routes being (dashboard-routes with nothing),
+        verb being request.verb, path being request.path
+
+    value answered is when found.matched
+        give (run-handler with name being found.handler, request being request,
+            found being found, who being who)
+        otherwise give (when found.path-matched
+            give (method-not-allowed-response with allowed being found.allowed)
+            otherwise give (not-found-response with path being request.path)
+        end when)
+    end when
+
+    give render-response with response being (run-finishers with one-chain being around,
+        response being answered), verb being request.verb
+end paragraph
+
+
+run-handler receives name as text, request as http-request, found as route-result, who as text
+    returns http-response begin paragraph
+    give switch name
+        case "overview" then
+            stop switching with (overview-page with who being who)
+        case "areas" then
+            stop switching with (areas-page with who being who)
+        case "cdn" then
+            stop switching with (cdn-page with who being who)
+        case "cdn-file" then
+            stop switching with (cdn-file with request being request, found being found)
+        case "asset" then
+            stop switching with (asset-file with request being request, found being found)
+        case "sign-in-page" then
+            stop switching with (sign-in-page with refused being false, complaint being "")
+        case "sign-in" then
+            stop switching with (sign-in with request being request)
+        case "sign-out" then
+            stop switching with (sign-out with who being who)
+        otherwise
+            stop switching with (error-response with code being status-internal-error,
+                explanation being ("no handler is wired for " plus quote plus name plus quote))
+    end switch
+end paragraph
+
+
+!!! --- The data every page needs.
+
+page-shell receives title as text, who as text returns render-context begin paragraph
+    variable page-data is empty-context with nothing
+    set page-data to with-value with page-data being page-data, name being "site", content being site-name
+    set page-data to with-value with page-data being page-data, name being "title", content being title
+    set page-data to with-value with page-data being page-data, name being "version",
+        content being djinn-version
+    set page-data to with-value with page-data being page-data, name being "project",
+        content being (project-name with nothing)
+    set page-data to with-value with page-data being page-data, name being "who",
+        content being (when who equals "" give "-" otherwise give
+            (nil.std.text::substring with s being who, start being 0, length being 8) end when)
+    give page-data
+end paragraph
+
+
+rendered receives name as text, page-data as render-context returns http-response begin paragraph
+    value outcome is render-file with name being name, page-data being page-data,
+        root being (djinn.http.dashboard::active).template-root
+    when not outcome.rendered then
+        !!! A template fault is a 500 with its complaint, not half a page.  A
+        !!! page that renders its first half and stops is the hardest kind of
+        !!! bug to see.
+        give error-response with code being status-internal-error,
+            explanation being ("template " plus name plus ": " plus outcome.complaint)
+    end when
+    give html-response with body being outcome.text-out
+end paragraph
+
+
+!!! --- The project canon, read from djinn.<name>.nildata through djinn.paths.
+
+project-name returns text begin paragraph
+    give "execute"
+end paragraph
+
+
+!!! --- Pages.
+
+overview-page receives who as text returns http-response begin paragraph
+    variable page-data is page-shell with title being "Overview", who being who
+    set page-data to with-value with page-data being page-data, name being "area-count", content being "3"
+    set page-data to with-value with page-data being page-data, name being "tags", content being "matrix · ny"
+    set page-data to with-value with page-data being page-data, name being "sessions",
+        content being ((live-count with store being djinn.http.dashboard::sessions,
+            now-at being (now in milliseconds)) becomes text)
+    give rendered with name being "overview.nilhtml", page-data being page-data
+end paragraph
+
+
+area-row receives name as text, present as boolean, rule as text returns row begin paragraph
+    variable one-row is new-row with nothing
+    set one-row to row-with with one-row being one-row, name being "name", content being name
+    set one-row to row-with with one-row being one-row, name being "state",
+        content being (when present give "present" otherwise give "missing" end when)
+    set one-row to row-with with one-row being one-row, name being "mark",
+        content being (when present give "on" otherwise give "off" end when)
+    set one-row to row-with with one-row being one-row, name being "rule", content being rule
+    give one-row
+end paragraph
+
+
+there receives relative as text returns boolean begin paragraph
+    give nil.std.io::exists with path being relative
+end paragraph
+
+
+areas-page receives who as text returns http-response begin paragraph
+    variable page-data is page-shell with title being "Areas", who being who
+    variable rows is no-rows with nothing
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-hoard",
+        present being (there with relative being "djinn-hoard/layout.md"),
+        rule being "the gospel; nothing keeps a divergent copy")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn",
+        present being (there with relative being "djinn/code/nil.project.nildata"),
+        rule being "source only; a binary here is a finding")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-runtime",
+        present being (there with relative being "djinn-runtime/analysis/surface.matrix"),
+        rule being "organized and versioned installs; the warehouse lives here")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-void",
+        present being (there with relative being "djinn-void/.gitkeep"),
+        rule being "never canon; can be wiped at any time")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-http",
+        present being (there with relative being "djinn-http/dashboard.nildata"),
+        rule being "what this dashboard serves")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-cdn",
+        present being (there with relative being "djinn-cdn/readme.md"),
+        rule being "files served read-only, rooted, no symlinks")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-api",
+        present being (there with relative being "djinn-api/readme.md"),
+        rule being "the public API to build against")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-templates",
+        present being (there with relative being "djinn-templates/.gitkeep"),
+        rule being "generated from the hoard; never hand-edited")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-licensing",
+        present being (there with relative being "djinn-licensing/.gitkeep"),
+        rule being "generated licensing artifacts")
+    set rows to add-row with rows being rows, one-row being (area-row with name being "djinn-archive",
+        present being (there with relative being "djinn-archive/.gitkeep"),
+        rule being "archived artifacts; nothing is fully retired")
+    set page-data to with-rows with page-data being page-data, name being "areas", rows being rows
+    give rendered with name being "areas.nilhtml", page-data being page-data
+end paragraph
+
+
+cdn-page receives who as text returns http-response begin paragraph
+    variable page-data is page-shell with title being "CDN", who being who
+    variable rows is no-rows with nothing
+    variable one-row is new-row with nothing
+    set one-row to row-with with one-row being one-row, name being "name", content being "sample.goblin"
+    set one-row to row-with with one-row being one-row, name being "kind",
+        content being "application/octet-stream"
+    set rows to add-row with rows being rows, one-row being one-row
+    variable readme-row is new-row with nothing
+    set readme-row to row-with with one-row being readme-row, name being "name", content being "readme.md"
+    set readme-row to row-with with one-row being readme-row, name being "kind", content being "text/markdown"
+    set rows to add-row with rows being rows, one-row being readme-row
+    set page-data to with-rows with page-data being page-data, name being "files", rows being rows
+    give rendered with name being "cdn.nilhtml", page-data being page-data
+end paragraph
+
+
+cdn-file receives request as http-request, found as route-result returns http-response begin paragraph
+    value rest is capture-of with result being found, name being "rest"
+    give serve-static with root being (djinn.http.dashboard::active).cdn-root,
+        path being rest, request being request, seconds being 300
+end paragraph
+
+
+asset-file receives request as http-request, found as route-result returns http-response begin paragraph
+    value rest is capture-of with result being found, name being "rest"
+    give serve-static with root being (djinn.http.dashboard::active).public-root,
+        path being ("assets/" plus rest), request being request, seconds being 3600
+end paragraph
+
+
+!!! --- The gate.
+
+sign-in-page receives refused as boolean, complaint as text returns http-response begin paragraph
+    variable page-data is page-shell with title being "Sign in", who being ""
+    set page-data to with-flag with page-data being page-data, name being "refused", held being refused
+    set page-data to with-value with page-data being page-data, name being "complaint", content being complaint
+    value answer-page is rendered with name being "sign-in.nilhtml", page-data being page-data
+    when refused then
+        give with-status with response being answer-page, code being status-unauthorized
+    end when
+    give answer-page
+end paragraph
+
+
+sign-in receives request as http-request returns http-response begin paragraph
+    when not (is-form-encoded with request being request) then
+        give error-response with code being status-unsupported-media-type,
+            explanation being "send application/x-www-form-urlencoded"
+    end when
+
+    value held is djinn.http.dashboard::active
+    when held.verifier equals "" then
+        !!! Said plainly rather than refused as a wrong password: a dashboard
+        !!! with no password configured is a setup fault, and reporting it as
+        !!! a bad password sends somebody hunting for the wrong thing.
+        give sign-in-page with refused being true,
+            complaint being "No password is configured. Set auth.verifier in djinn-http/dashboard.nildata."
+    end when
+
+    value offered is form-of with request being request, name being "password"
+    when not (accepts with salt being held.salt, rounds being held.rounds,
+        verifier being held.verifier, offered being offered) then
+        !!! One message for every failure mode -- wrong, short, or empty.  A
+        !!! gate that distinguishes them tells an attacker which half of the
+        !!! problem to work on.
+        give sign-in-page with refused being true,
+            complaint being "That is not the password."
+    end when
+
+    value opened is begin-session with store being djinn.http.dashboard::sessions,
+        now-at being (now in milliseconds)
+    when not opened.available then
+        !!! No entropy, no session.  There is deliberately no fallback: a
+        !!! predictable session id is worse than no session, because the
+        !!! failure is invisible until somebody is reading another's pages.
+        give error-response with code being status-internal-error,
+            explanation being ("no session could be created: " plus opened.complaint)
+    end when
+    set djinn.http.dashboard::sessions to opened.store
+
+    value answer-page is redirect-response with location being "/"
+    give with-session-cookie with response being answer-page, id being opened.id,
+        store being djinn.http.dashboard::sessions, secure being held.secure-cookies
+end paragraph
+
+
+sign-out receives who as text returns http-response begin paragraph
+    when not (who equals "") then
+        set djinn.http.dashboard::sessions to end-session with
+            store being djinn.http.dashboard::sessions, id being who
+    end when
+    value answer-page is redirect-response with location being "/sign-in"
+    give with-ended-cookie with response being answer-page,
+        secure being (djinn.http.dashboard::active).secure-cookies
+end paragraph

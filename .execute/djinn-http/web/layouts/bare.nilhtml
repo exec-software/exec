@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en" class="lambda" data-lambda-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title><%= title %> &middot; <%= site %></title>
+<link rel="stylesheet" href="/assets/lambda.css">
+</head>
+<body>
+<div class="lambda">
+<%@ content %>
+</div>
+</body>
+</html>
