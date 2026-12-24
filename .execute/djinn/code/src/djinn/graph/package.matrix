@@ -275,3 +275,113 @@ public count-manifest-keys receives manifest as nil.std.nildata.Value returns nu
     end consider
     give count
 end paragraph
+!!! --- Byte-exact JSON, for records that must match a partner's fixed order ---
+!!!
+!!! WORKAROUND (nathan.md [NIL Framework]): nil.std.nildata's to_json sorts
+!!! object keys, but Antimatter's code graph serializes a FileRecord with a
+!!! FIXED key order (path, language, hash, bytes, lines, extractor, symbols,
+!!! references, imports — not alphabetical), and a shared store compares bodies
+!!! by their bytes for change detection.  to_json would sort the keys and
+!!! disagree byte-for-byte, churning expected_version.  So the FileRecord body
+!!! is hand-built here, in Antimatter's exact key order and JSON.stringify's
+!!! exact escaping, rather than going through to_json.  When nildata gains a
+!!! to_json that preserves insertion order or takes an explicit key order, these
+!!! helpers collapse back to to_json.
+!!!
+!!! The escaping matches JSON.stringify: " and \ are backslash-escaped, the
+!!! control characters use their short escapes (\n \t \r \b \f) or \u00XX, and
+!!! every other character — including non-ASCII — passes through as UTF-8.  A
+!!! forward slash is NOT escaped, and separators are compact ("," and ":").
+
+!!! One hex digit, uppercase, for \u00XX escapes.
+public json-hex-nibble receives `value` as number returns text begin paragraph
+    variable digits as text is "0123456789ABCDEF"
+    when `value` is at least 0 and `value` is less than 16 then
+        give nil.std.text::substring with s being digits, start being `value`, length being 1
+    end when
+    give "0"
+end paragraph
+
+!!! Escape one character of text for a JSON string, matching JSON.stringify.
+!!! Matrix text has NO escapes — a quoted literal is raw — so a backslash is the
+!!! one-character literal "\" (byte 92) and a quote is the predefined `quote`.
+!!! A JSON escape is therefore built by concatenation: \" is the backslash
+!!! literal plus quote, \\ is two backslashes, \n is the backslash literal plus
+!!! "n", and so on.
+public json-escape-char receives c as text returns text begin paragraph
+    variable code is nil.std.text::byte_at with s being c, index being 0
+    when c equals quote then
+        give "\" plus quote
+    end when
+    when code equals 92 then
+        give "\" plus "\"
+    end when
+    when code equals 8 then
+        give "\" plus "b"
+    end when
+    when code equals 9 then
+        give "\" plus "t"
+    end when
+    when code equals 10 then
+        give "\" plus "n"
+    end when
+    when code equals 12 then
+        give "\" plus "f"
+    end when
+    when code equals 13 then
+        give "\" plus "r"
+    end when
+    when code is less than 32 then
+        !!! A remaining control character: \u00XX.
+        give "\" plus "u00" plus (json-hex-nibble with `value` being (code over 16)) plus (json-hex-nibble with `value` being (code remainder 16))
+    end when
+    give c
+end paragraph
+
+!!! Escape a whole text for a JSON string body (without the surrounding quotes).
+public json-escape-string receives s as text returns text begin paragraph
+    variable result as text is ""
+    variable i as number is 0
+    repeat while i is less than (nil.std.text::length with s being s)
+        set result to result plus (json-escape-char with c being (nil.std.text::substring with s being s, start being i, length being 1))
+        set i to i plus 1
+    end repeat
+    give result
+end paragraph
+
+!!! A JSON string literal, quoted and escaped.
+public json-string receives s as text returns text begin paragraph
+    give quote plus (json-escape-string with s being s) plus quote
+end paragraph
+
+!!! --- The FileRecord body ---------------------------------------------------
+!!!
+!!! One source file's extraction, serialized to the exact bytes Antimatter's
+!!! encodeFileRecord produces: the keys in its fixed order, compact separators,
+!!! no trailing newline.  The record is passed as a nildata Value built by the
+!!! caller (the extraction); this walks the fixed key order and emits the body.
+!!!
+!!! The fixed order, matching Antimatter's KEY_ORDER exactly:
+!!!   path, language, hash, bytes, lines, extractor, symbols, references, imports
+!!! symbols, references and imports are arrays of objects; each nested object is
+!!! emitted in its own fixed order (see the symbol/reference/import encoders).
+
+!!! Emit one key: value pair, where the value is already a JSON fragment.
+public json-field receives key as text, value-json as text returns text begin paragraph
+    give (json-string with s being key) plus ":" plus value-json
+end paragraph
+
+!!! A JSON array from an array of already-encoded JSON fragments.
+public json-array receives items as array of text returns text begin paragraph
+    variable result as text is "["
+    variable i as number is 0
+    repeat while i is less than (the length of items)
+        when i is greater than 0 then
+            set result to result plus ","
+        end when
+        set result to result plus (items at i)
+        set i to i plus 1
+    end repeat
+    set result to result plus "]"
+    give result
+end paragraph
