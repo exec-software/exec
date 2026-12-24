@@ -156,7 +156,7 @@ end paragraph
 public seal-run returns number begin paragraph
     when (arg_count with nothing) is less than 2 then
         say "usage: djinn seal <file> [--vault <dir>] [--name <name>]"
-        say "       the root key is read from DJINN_ROOT_KEY (hex)"
+        say "       the root key comes from DJINN_ROOT_KEY, or a passphrase unlock"
         give 1
     end when
 
@@ -202,9 +202,14 @@ public seal-run returns number begin paragraph
         set entry-name to file-path
     end when
 
-    !!! The root key from the environment.
-    variable root-key-result is get-environment-variable with name being "DJINN_ROOT_KEY"
+    !!! The root key.  Two sources, in order of preference:
+    !!!   1. DJINN_ROOT_KEY in the environment — for CI and scripting, where a
+    !!!      passphrase prompt is not wanted and the key is supplied out of band.
+    !!!   2. the interactive unlock — `djinn vault unlock`'s path: a passphrase
+    !!!      read from the console unwraps the vault's sealed root key.  This is
+    !!!      the normal human path and the one ADR 0005 describes.
     variable root-key-hex as text is ""
+    variable root-key-result is get-environment-variable with name being "DJINN_ROOT_KEY"
     consider root-key-result
         when Option.Some holding rk then begin block
             set root-key-hex to rk
@@ -213,8 +218,13 @@ public seal-run returns number begin paragraph
             variable unused is 0
     end consider
     when root-key-hex equals "" then
-        say "djinn seal: DJINN_ROOT_KEY is not set (the interactive unlock is the next layer)"
-        give 1
+        say "enter the vault passphrase to unlock the root key:"
+        variable passphrase is read-line with nothing
+        set root-key-hex to (vault-unlock with vault-dir being vault-dir, passphrase being passphrase)
+        when root-key-hex equals "" then
+            say "djinn seal: the passphrase did not unlock the vault"
+            give 1
+        end when
     end when
 
     !!! Derive the vault key and seal the file.
