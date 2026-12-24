@@ -17,9 +17,26 @@
 
 set -u
 
+# Flags.  --debug runs verbosely; --name records the project name (the
+# clone-as-project step: clone the startkit under the name you want, then
+# run setup with --name and it writes canon/project.nildata).
+debug_mode=no
+project_name=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --debug) debug_mode=yes ;;
+        --name)  shift; project_name="${1:-}" ;;
+        --name=*) project_name="${1#--name=}" ;;
+        *) printf '  FAIL unknown flag: %s\n' "$1"; exit 2 ;;
+    esac
+    shift
+done
+
 root="$(cd -- "$(dirname -- "$0")" && pwd)"
 exec_dir="$root/.execute"
 missing=""
+
+note() { if [ "$debug_mode" = yes ]; then printf '  [debug] %s\n' "$1"; fi; }
 
 step()  { printf '  ..   %s\n' "$1"; }
 ok()    { printf '  ok   %s\n' "$1"; }
@@ -73,6 +90,20 @@ if [ -n "$missing" ]; then
     printf 'PARTIAL BOOTSTRAP.  Missing:%s\n' "$missing"
     printf 'Fix the above, then re-run ./setup.sh\n\n'
     exit 1
+fi
+
+# 6. The project name.  A clone becomes its project; the name is recorded in
+#    canon so later checks (naming, wizard, audits) read it from one place.
+if [ -n "$project_name" ]; then
+    canon="$exec_dir/canon/project.nildata"
+    if printf 'schema is "execute.project.v1"\nname is "%s"\n' "$project_name" > "$canon" 2>/dev/null; then
+        ok "project name recorded in canon: $project_name"
+        note "canon written to $canon"
+    else
+        fail "could not write canon/project.nildata"
+    fi
+else
+    note "no --name given; existing canon kept"
 fi
 
 ok 'runtime layout ready'
