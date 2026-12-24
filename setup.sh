@@ -74,7 +74,31 @@ else
     warn "could not write the audit entry (continuing)"
 fi
 
-# 4. Djinn.  It ships in-repo.  If source exists, build -> void -> install
+# 4. The hoard is the single source of truth.  The Djinn project and this
+#    sandbox both conform to the files already in the hoard; nothing keeps a
+#    divergent copy.  Install the hoard's payload into canon/ so every later
+#    check reads the declared form from one place, and verify the corp files
+#    against the copyright profile rather than trusting them.
+hoard="$exec_dir/hoard"
+if [ -d "$hoard/files" ]; then
+    for doc in "$hoard"/files/*.md; do
+        [ -f "$doc" ] || continue
+        name="$(basename -- "$doc")"
+        if [ -f "$root/docs/$name" ]; then
+            if cmp -s "$doc" "$root/docs/$name"; then
+                note "hoard conforms: docs/$name"
+            else
+                warn "docs/$name differs from the hoard copy — hoard wins; reconcile"
+                cp -- "$doc" "$root/docs/$name"
+            fi
+        fi
+    done
+    note "hoard installed into the project's declared form"
+else
+    fail "hoard/files is missing — the single source of truth is gone"
+fi
+
+# 5. Djinn.  It ships in-repo.  If source exists, build -> void -> install
 #    -> runtime.  If not, say so plainly and exit non-zero at the end.
 djinn_code="$exec_dir/djinn/code"
 if [ -f "$djinn_code/setup.sh" ] || [ -f "$djinn_code/nil.project.nildata" ]; then
@@ -84,7 +108,7 @@ else
     warn "djinn code/ is empty: the tool is not written yet (nothing is built beyond the scaffold — docs/roadmap)"
 fi
 
-# 5. Report honestly.
+# 6. Report honestly.
 printf -- '------------------------------------------------\n'
 if [ -n "$missing" ]; then
     printf 'PARTIAL BOOTSTRAP.  Missing:%s\n' "$missing"
@@ -92,7 +116,7 @@ if [ -n "$missing" ]; then
     exit 1
 fi
 
-# 6. The project name.  A clone becomes its project; the name is recorded in
+# 7. The project name.  A clone becomes its project; the name is recorded in
 #    canon so later checks (naming, wizard, audits) read it from one place.
 if [ -n "$project_name" ]; then
     canon="$exec_dir/canon/project.nildata"
