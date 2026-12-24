@@ -385,3 +385,129 @@ public json-array receives items as array of text returns text begin paragraph
     set result to result plus "]"
     give result
 end paragraph
+
+!!! --- JSON value fragments --------------------------------------------------
+!!!
+!!! The pieces a FileRecord body is assembled from: a number, a boolean, null,
+!!! and the three nested record kinds.  Numbers render through `formatted`, which
+!!! gives the plain digits JSON wants (no quotes, no exponent for the integer
+!!! counts a record carries).  Booleans are the literals true and false.  Null is
+!!! the literal null, for a symbol's container or a reference's from when there
+!!! is none.
+
+public json-number receives n as number returns text begin paragraph
+    give (formatted "{n}")
+end paragraph
+
+public json-boolean receives b as boolean returns text begin paragraph
+    when b then
+        give "true"
+    end when
+    give "false"
+end paragraph
+
+public json-null returns text begin paragraph
+    give "null"
+end paragraph
+
+!!! --- The nested record encoders --------------------------------------------
+!!!
+!!! Each nested record is emitted in Antimatter's fixed key order, so a symbol,
+!!! a reference and an import serialize to the same bytes Antimatter produces.
+!!! The order is fixed here rather than left to chance, for the same reason the
+!!! FileRecord order is: a shared store compares bodies by their bytes.
+
+!!! One SymbolRecord: name, kind, container, exported, startLine, endLine,
+!!! startOffset, endOffset.  container is empty text when there is none (null).
+public encode-symbol receives name as text, kind as text, container as text, exported as boolean, start-line as number, end-line as number, start-offset as number, end-offset as number returns text begin paragraph
+    variable container-json as text is (json-null with nothing)
+    when container does not equal "" then
+        set container-json to (json-string with s being container)
+    end when
+    variable parts as array of text is []
+    append (json-field with key being "name", value-json being (json-string with s being name)) to parts
+    append (json-field with key being "kind", value-json being (json-string with s being kind)) to parts
+    append (json-field with key being "container", value-json being container-json) to parts
+    append (json-field with key being "exported", value-json being (json-boolean with b being exported)) to parts
+    append (json-field with key being "startLine", value-json being (json-number with n being start-line)) to parts
+    append (json-field with key being "endLine", value-json being (json-number with n being end-line)) to parts
+    append (json-field with key being "startOffset", value-json being (json-number with n being start-offset)) to parts
+    append (json-field with key being "endOffset", value-json being (json-number with n being end-offset)) to parts
+    give "{" plus (json-array-objects with items being parts) plus "}"
+end paragraph
+
+!!! One ReferenceRecord: name, kind, line, offset, from, member.  from is empty
+!!! text when there is none (null).
+public encode-reference receives name as text, kind as text, line as number, offset as number, from-name as text, member as boolean returns text begin paragraph
+    variable from-json as text is (json-null with nothing)
+    when from-name does not equal "" then
+        set from-json to (json-string with s being from-name)
+    end when
+    variable parts as array of text is []
+    append (json-field with key being "name", value-json being (json-string with s being name)) to parts
+    append (json-field with key being "kind", value-json being (json-string with s being kind)) to parts
+    append (json-field with key being "line", value-json being (json-number with n being line)) to parts
+    append (json-field with key being "offset", value-json being (json-number with n being offset)) to parts
+    append (json-field with key being "from", value-json being from-json) to parts
+    append (json-field with key being "member", value-json being (json-boolean with b being member)) to parts
+    give "{" plus (json-array-objects with items being parts) plus "}"
+end paragraph
+
+!!! One ImportRecord: imported, local, source, line.
+public encode-import receives imported as text, local as text, source as text, line as number returns text begin paragraph
+    variable parts as array of text is []
+    append (json-field with key being "imported", value-json being (json-string with s being imported)) to parts
+    append (json-field with key being "local", value-json being (json-string with s being local)) to parts
+    append (json-field with key being "source", value-json being (json-string with s being source)) to parts
+    append (json-field with key being "line", value-json being (json-number with n being line)) to parts
+    give "{" plus (json-array-objects with items being parts) plus "}"
+end paragraph
+
+!!! json-array-objects joins already-built fragments with commas and NO brackets
+!!! — it builds an object's body ("{f1,f2,...}"), not an array.  json-array adds
+!!! the brackets; this does not, so the caller wraps the result in { } for an
+!!! object or [ ] for an array as needed.
+public json-array-objects receives items as array of text returns text begin paragraph
+    variable result as text is ""
+    variable i as number is 0
+    repeat while i is less than (the length of items)
+        when i is greater than 0 then
+            set result to result plus ","
+        end when
+        set result to result plus (items at i)
+        set i to i plus 1
+    end repeat
+    give result
+end paragraph
+
+!!! --- The FileRecord body ---------------------------------------------------
+!!!
+!!! One source file's extraction, serialized to the exact bytes Antimatter's
+!!! encodeFileRecord produces: the keys in its fixed order, compact separators,
+!!! no trailing newline.  The symbols, references and imports arrive as arrays of
+!!! already-encoded fragments (from encode-symbol / encode-reference /
+!!! encode-import), so this assembles the body without re-encoding them.
+!!!
+!!! The fixed order, matching Antimatter's KEY_ORDER exactly:
+!!!   path, language, hash, bytes, lines, extractor, symbols, references, imports
+
+public encode-file-record receives path as text, language as text, hash as text, byte-count as number, line-count as number, extractor as number, symbols-json as array of text, references-json as array of text, imports-json as array of text returns text begin paragraph
+    variable parts as array of text is []
+    append (json-field with key being "path", value-json being (json-string with s being path)) to parts
+    append (json-field with key being "language", value-json being (json-string with s being language)) to parts
+    append (json-field with key being "hash", value-json being (json-string with s being hash)) to parts
+    append (json-field with key being "bytes", value-json being (json-number with n being byte-count)) to parts
+    append (json-field with key being "lines", value-json being (json-number with n being line-count)) to parts
+    append (json-field with key being "extractor", value-json being (json-number with n being extractor)) to parts
+    append (json-field with key being "symbols", value-json being (json-array with items being symbols-json)) to parts
+    append (json-field with key being "references", value-json being (json-array with items being references-json)) to parts
+    append (json-field with key being "imports", value-json being (json-array with items being imports-json)) to parts
+    give "{" plus (json-array-objects with items being parts) plus "}"
+end paragraph
+
+!!! Join an array of encoded symbol/reference/import fragments into the array a
+!!! FileRecord field carries: ["<frag>","<frag>"] — each fragment is already a JSON
+!!! object, so the array is the fragments joined with commas inside brackets.
+public join-encoded-records receives records as array of text returns text begin paragraph
+    give (json-array with items being records)
+end paragraph
