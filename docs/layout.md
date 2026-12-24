@@ -21,122 +21,139 @@ execute/                     ← clone this; it becomes your project
 ├── seed.md                  the reconstruct-it-cold document
 ├── VERSION                  one line, the Execute rolling version
 ├── docs/                    the corp documentation, travelling in the repo
-├── prompts/                 agent prompts, to paste
-├── analysis/                the language surface files
-├── pipeline/                the unified CI pipeline definitions
 ├── code/                    ← the project's own source goes here
 ├── logs/                    the project's own logs
-├── djinn/                   the Djinn tool
-│   └── hoard/               the copies Djinn needs, packaged at build
+├── .execute/                the managed pipeline (see below)
 └── setup.sh                 the one script a fresh clone runs
 ```
 
 ## What setup builds
 
-`setup.sh` creates **`.execute/`** — the managed pipeline — and everything
-under it. None of it is committed; all of it is reproducible.
+`setup.sh` creates and populates **`.execute/`** — the managed pipeline. The
+names say what each area is; the hoard is the gospel everything conforms to.
 
 ```
 .execute/
-├── source/     SOURCE, cloned.  exec-djinn, and any other source needed.
-├── void/       BUILD OUTPUT.  Everything built lands here.
-├── runtime/    the FINAL build of each tool, installed.
-├── audits/     the audit trail  — everything we do
-├── logs/       internal logs  (the runtime's own)
-├── vault/      sealed secrets  (Enigma, sharded)
-├── canon/      this project's declared form
-└── djinn       the installed tool, at the root of .execute
+├── djinn.exe          the built tool, installed at the root of .execute
+├── djinn/             Djinn's in-source working folder.  All Djinn code
+│   │                  lives in djinn/code/, modular and versioned per
+│   │                  the hoard's standards documents.
+│   └── code/
+├── djinn-hoard/       THE GOSPEL.  Canon, standards, prompts, templates,
+│   │                  profiles — the single source of truth.  There is no
+│   │                  separate canon folder; the hoard IS the canon.
+│   └── standards/
+├── djinn-runtime/     compiled support applications, organized and
+│   │                  versioned.  Support tools are cloned into the void,
+│   │                  built, and installed here.  The Enigma databases
+│   │                  live under runtime/warehouse.
+│   ├── audits/        the audit trail — everything we do, append-only
+│   ├── logs/          the runtime's own internal logs
+│   ├── warehouse/     the Enigma databases (dual-encrypted at rest)
+│   ├── prompts/       the agent prompts that travel with the runtime
+│   └── analysis/      the language surface files
+├── djinn-void/        the void: temp clones, scratch, trash.  Never canon.
+├── djinn-templates/   what djinn.exe generates from the hoard templates
+└── djinn-licensing/   licensing artifacts djinn.exe produces
 ```
 
 The order is the point, and each arrow is a different kind of thing:
 
 ```
-source/  ──build──▶  void/  ──install──▶  runtime/  ──▶  .execute/djinn
-(source)             (output)             (final)        (the tool)
+djinn-void/  ──build──▶  djinn-runtime/  ──install──▶  .execute/djinn.exe
+(void)                   (organized, versioned)         (the tool)
 ```
 
 ## The areas, and the one rule each
 
-### `source/` — source, and only source
+### `djinn-hoard/` — the gospel, and the only source of truth
 
-Source needed **by** the tools, and source **for** supporting tools. `setup.sh`
-clones `exec-djinn` here, and anything else a project needs.
+The hoard holds what every Execute project **is**: the canon, the standards,
+the corp documents, the prompts, the templates, the profiles. The Djinn tool
+itself, and every sandbox or managed project, conforms to the files already in
+the hoard. **Nothing keeps a divergent copy.** If a project's file disagrees
+with the hoard, the hoard wins and the project is reconciled — `setup.sh`
+enforces this and `djinn inspect` reports it.
 
-> **No binaries live in `source/`.** Nothing built, nothing compiled, nothing
-> downloaded as an artifact. Source only.
+The hoard will also carry an **Enigma stripe**: one database that the
+notebooks, the vault and the rest migrate into. That is how encrypted data and
+files live in a public repo, looking like normal operating files, with the
+devs holding the key to decrypt what is private. See the warehouse rule below.
 
-It can be wiped and re-fetched from version control at any time, and nothing in
-it is ever the product of a build step. A binary found in `source/` is a
-finding, and the scanner treats it as one — an unexplained binary in a source
-tree is exactly the shape of a supply-chain compromise.
+> **The hoard is canon.** There is no separate `canon/` folder. A thing's
+> authoritative declared form is the hoard's; admission validates against it.
 
-### `void/` — build output
+### `djinn/` — the tool's in-source working folder
 
-Everything built, every artifact, every object file, every intermediate, every
-generated source, organised per build type so two configurations do not fight.
+Djinn's own source. All of it lives in `djinn/code/`, modular and versioned
+per the hoard's standards documents. This is the working folder the build exe
+is built from; the built `djinn.exe` is installed at the root of `.execute/`,
+not left in the source tree.
 
-It is *managed*, not merely temporary: Djinn knows what it put there, can
-attribute each artifact to a source version, and can clear it without guessing.
-Never committed.
+> **Source only.** No binaries in `djinn/`. A binary found in the working
+> folder is a finding — an unexplained binary in a source tree is exactly the
+> shape of a supply-chain compromise.
 
-### `runtime/` — the final builds, installed
+### `djinn-runtime/` — the final builds, installed and versioned
 
-A build that passed its gates is installed here, versioned. This is what is
-actually *run*. The separation from `void/` is what makes a build reproducible
-and a rollback possible: `void/` can be deleted at any moment without taking
-the working toolchain with it.
+Compiled support applications. The pull-down-and-build workflow is the same for
+all of them: clone the source into the void, build it, and install the passing
+build here, **organized and versioned**. This is what is actually *run*. The
+separation from the void is what makes a build reproducible and a rollback
+possible: the void can be cleared at any moment without taking the working
+toolchain with it.
 
-### `hoard/` — the copies, packaged at build
+The Enigma databases live under `djinn-runtime/warehouse/`. Their shard names
+are chosen so they expose nothing — not that they are a shard database, not
+that they hold anything of value. They are **dual-encrypted at rest** by the
+Djinn encryption layer (the Cromptomancer idea, re-implemented in our own
+Matrix tooling), and still safe to sit in a public tree.
 
-`djinn/hoard/` holds what Djinn **carries and installs into a project**: the
-corp standards, the licence and notice templates, the baseline ignore files,
-the canon schemas. They are packaged at build time and installed by the wizard.
+### `djinn-void/` — the void
 
-The hoard is why a clone of any Execute repository carries the company standard
-that produced it, rather than referring to a central place the clone left
-behind.
+Temp clones, scratch, trash. Source is cloned here first, built, and only the
+passing result is installed into the runtime. **Never canon.** Nothing in the
+void is a source of truth; it can be wiped at any time.
+
+> A binary in the void is expected. A binary in the hoard or in `djinn/` is a
+> finding.
+
+### `djinn-templates/` and `djinn-licensing/` — what the tool generates
+
+`djinn-templates/` is what `djinn.exe` generates from the hoard's templates.
+`djinn-licensing/` holds the licensing artifacts it produces. Both are
+generated output, reproducible from the hoard, and never hand-edited.
 
 ### `audits/` — the audit trail
 
 **Everything we do.** Every gate result, every scan, every decision, every
 refusal, with the version it applied to and the time it happened. Append-only.
+Under `djinn-runtime/audits/`.
 
 Not a log. A log is for debugging; an audit record exists so a claim about this
 project can be checked later by someone who was not there.
 
 ### `logs/` — two of them, deliberately
 
-- `.execute/logs/` — the runtime's own internal logs.
+- `.execute/djinn-runtime/logs/` — the runtime's own internal logs.
 - `logs/` at the project root — the project's logs.
 
 Separate owners, separate retention. A migration that dumps both in one place
 loses the distinction permanently.
 
-### `vault/` — sealed secrets
-
-Sharded Enigma store. See `docs/secrets.md`. Committed, because the whole point
-is that the sealed form is safe to commit — and sharded, so an ever-growing
-store stays under the version-control size threshold. What is *not* committed
-is the key.
-
-### `canon/` — the declared form
-
-What this project *is*, declared as data: name, version, areas, languages,
-registered exceptions. `canon` is the Anomalous term for a thing's
-authoritative declared form, which admission validates — never its suffix.
-
 ## What is committed
 
 | Area | Committed |
 | --- | --- |
-| `docs/`, `prompts/`, `analysis/`, `pipeline/` | yes — they travel in the repo |
-| `djinn/`, including `hoard/` | yes — source and payload |
+| `docs/`, `seed.md`, `license`, `notice.md`, `VERSION` | yes — they travel in the repo |
+| `.execute/djinn-hoard/` | yes — it is the gospel and the canon |
+| `.execute/djinn/readme.md` | yes — the working folder's marker |
+| `.execute/djinn-runtime/` skeleton (`.gitkeep`s) | yes — the directory shape |
+| `.execute/djinn-runtime/audits/` | yes — an audit trail that can be dropped is not one |
 | `code/` | yes |
 | `logs/` | the directory only, via `.gitkeep` |
-| `.execute/canon/` | yes — it is the contract |
-| `.execute/vault/` | yes — sealed and sharded; the key is not |
-| `.execute/audits/` | yes — an audit trail that can be dropped is not one |
-| `.execute/source/` | no — reproducible from version control |
-| `.execute/void/` | no |
-| `.execute/runtime/` | no — rebuilt from source |
-| `.execute/logs/` | no |
+| `.execute/djinn/code/` | yes — Djinn's source |
+| `.execute/djinn.exe` | no — built, installed by the pipeline |
+| `.execute/djinn-void/` | no — the void |
+| `.execute/djinn-runtime/warehouse/` contents | no — dual-encrypted; the key is not here |
+| `.execute/djinn-templates/`, `djinn-licensing/` contents | no — generated |
