@@ -1,12 +1,135 @@
-!!! djinn.vault — placeholder; implemented next.
+!!! djinn.vault — the sealed store: encrypted files and directories at rest.
+!!!
+!!! `djinn seal` seals a file or directory into the vault; `djinn vault`
+!!! inspects and manages it.  The vault is where encrypted data lives in a
+!!! public tree looking like ordinary operating files, with the devs holding the
+!!! key to decrypt what is private (the hoard layout's Enigma stripe).
+!!!
+!!! The vault rests on the two layers beneath it:
+!!!
+!!!   djinn.seal       the key hierarchy: passphrase -> unwrap key -> root key
+!!!   djinn.warehouse  the envelope: a per-entry key wrapped by a store key,
+!!!                    the payload sealed with ChaCha20-Poly1305
+!!!
+!!! The vault derives its own store key from the root key the same way the
+!!! warehouse derives a per-database key — HKDF-SHA256 over a "vault/" label —
+!!! so the root key never encrypts a vault entry directly.  Each sealed entry
+!!! then goes through the warehouse envelope: a fresh per-entry key, wrapped
+!!! under the vault key, the payload sealed with it.  An entry that leaks
+!!! compromises that entry and not the vault.
+!!!
+!!! Everything is hex text in and hex text out, because Matrix cannot carry an
+!!! Ny byte vector across a function boundary; the byte-level cryptography is
+!!! reached through the hex interfaces nil.std.security provides, so the crypto
+!!! stays in verified Ny.  A function reports failure by returning the empty
+!!! text or false.
 !!!
 !!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.vault
 
 read everything from nil.std.system
+read everything from nil.std.security
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.io
+read everything from djinn.paths
+read everything from djinn.seal
+read everything from djinn.warehouse
 
+!!! The label the vault's store key is derived under.  Distinct from the
+!!! warehouse's "warehouse/" label so a vault key and a warehouse key never
+!!! collide even from the same root key.
+constant VAULT_KEY_LABEL as text is "vault/"
+
+!!! A sealed vault entry: the warehouse envelope's three pieces plus the
+!!! entry's content-address, which the AEAD binds in so a sealed entry cannot be
+!!! swapped for another's.
+public sealed-entry begin record
+    field wrapped-key as text
+    field nonce as text
+    field ciphertext as text
+    field digest as text
+end record
+
+!!! --- The vault key ---------------------------------------------------------
+
+!!! Derive the vault's store key from the root key.  HKDF-SHA256 over
+!!! "vault/" + the vault id, the same construction the warehouse uses for a
+!!! per-database key.  The root key never encrypts a vault entry directly; it
+!!! only seeds the vault key.
+public derive-vault-key receives root-key-hex as text, vault-id as text returns text begin paragraph
+    variable label is (VAULT_KEY_LABEL plus vault-id)
+    variable label-hex is (hex-encode with data being (vec-from with elements being (to-bytes with s being label)))
+    variable salt-hex is (hex-encode with data being (vec-from with elements being (to-bytes with s being vault-id)))
+    variable derived is kdf-hkdf-hex with salt-hex being salt-hex, ikm-hex being root-key-hex, info-hex being label-hex, length being 32
+    when derived.is-error with nothing then
+        give ""
+    end when
+    give derived.unwrap with nothing
+end paragraph
+
+!!! --- Sealing and opening a vault entry -------------------------------------
+!!!
+!!! A vault entry is a file or directory's bytes, sealed with the warehouse
+!!! envelope under the vault key.  The entry's content-address (the SHA-256 of
+!!! its plaintext, hex) is bound in as additional authenticated data, so a
+!!! sealed entry cannot be swapped for another's and read as this one — the same
+!!! guarantee the warehouse gives a shard.
+
+!!! The hex SHA-256 of a payload given as hex, which is the entry's content-address.
+public entry-digest receives payload-hex as text returns text begin paragraph
+    variable decoded is kdf-hex-decode with hex-text being payload-hex
+    when decoded.is-error with nothing then
+        give ""
+    end when
+    variable hashed is sha256-hex with data being decoded.unwrap with nothing
+    when hashed.is-error with nothing then
+        give ""
+    end when
+    give hashed.unwrap with nothing
+end paragraph
+
+!!! Seal a vault entry: its bytes (hex), under the vault key, with its
+!!! content-address bound in.  Returns the sealed entry — the wrapped per-entry
+!!! key, the nonce, and the ciphertext — or an empty sealed entry on failure.
+public seal-entry receives payload-hex as text, vault-key-hex as text returns sealed-entry begin paragraph
+    variable result as sealed-entry is build sealed-entry with wrapped-key being "", nonce being "", ciphertext being "", digest being ""
+
+    variable digest is (entry-digest with payload-hex being payload-hex)
+    when digest equals "" then
+        give result
+    end when
+
+    variable sealed is (seal-shard with payload-hex being payload-hex, database-key-hex being vault-key-hex, digest-hex being digest)
+    when sealed.wrapped-key equals "" then
+        give result
+    end when
+
+    set result.wrapped-key to sealed.wrapped-key
+    set result.nonce to sealed.nonce
+    set result.ciphertext to sealed.ciphertext
+    set result.digest to digest
+    give result
+end paragraph
+
+!!! Open a vault entry: unwrap the per-entry key under the vault key, decrypt
+!!! the payload, verifying the bound content-address.  Returns the payload as
+!!! hex, or "" when any layer fails.
+public open-entry receives entry as sealed-entry, vault-key-hex as text returns text begin paragraph
+    give (open-shard with sealed being (build sealed-shard with wrapped-key being entry.wrapped-key, nonce being entry.nonce, ciphertext being entry.ciphertext), database-key-hex being vault-key-hex, digest-hex being entry.digest)
+end paragraph
+
+!!! --- The vault command -----------------------------------------------------
+!!!
+!!! `djinn vault` inspects and manages the sealed vault.  The key derivation and
+!!! the per-entry sealing above are the foundation; reading and writing the
+!!! vault's index and entries on disk — listing what is sealed, verifying an
+!!! entry against its content-address, removing one — is the next layer over
+!!! this foundation.
 public vault-run returns number begin paragraph
-    say "djinn vault: not implemented yet"
+    say "djinn vault: the sealed-store layer is ready (vault key derived from the root key, entries sealed with the warehouse envelope and their content-address bound in);"
+    say "            the vault index and on-disk entry I/O is the next layer."
     give 1
 end paragraph
