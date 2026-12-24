@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Catalogue every model weight file across the ExAIRt machines.
+
+Weights live in at least five places (Beholder local, the Elements archive, two
+Lich shares, and Mimic). This walks a set of roots, groups sharded sets back
+into single models, reads architecture facts straight out of the GGUF header or
+an adjacent config.json, and infers the Hugging Face repo where the directory
+layout records it -- so anything deleted to free a disk can be re-fetched.
+
+  toolchain/model-inventory --scan --root /mnt/weights --root ~/Downloads > box.json
+  ssh host 'python3 -' --scan ... < toolchain/model-inventory > mimic.json
+  toolchain/model-inventory --render host=box.json host=mimic.json > MODELS.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import struct
+import sys
+
+# Shard counters are not a fixed width: GGUF uses 5 digits, HF safetensors
+# commonly uses 5-of-6 (model-00046-of-000096).
+SHARD = re.compile(r"^(?P<stem>.+?)[-_](?P<idx>\d{2,6})[-_]of[-_](?P<total>\d{2,6})\.(?P<ext>gguf|safetensors)$")
+PLAIN = re.compile(r"^(?P<stem>.+)\.(?P<ext>gguf|safetensors)$")
+QUANT = re.compile(
+    r"(BF16|F16|FP16|F32|MXFP4(?:_MOE)?|FP8|"
+    r"UD-[A-Z0-9_]+|I?Q\d[_A-Za-z0-9]*)", re.I)
+
+GG_TYPES = {0:"<B",1:"<b",2:"<H",3:"<h",4:"<I",5:"<i",6:"<f",7:"<B",10:"<Q",11:"<q",12:"<d"}
+FTYPE = {0:"F32",1:"F16",2:"Q4_0",3:"Q4_1",7:"Q8_0",8:"Q5_0",9:"Q5_1",10:"Q2_K",
+         11:"Q3_K_S",12:"Q3_K_M",13:"Q3_K_L",14:"Q4_K_S",15:"Q4_K_M",16:"Q5_K_S",
+         17:"Q5_K_M",18:"Q6_K",19:"IQ2_XXS",20:"IQ2_XS",21:"Q2_K_S",22:"IQ3_XS",
+         23:"IQ3_XXS",24:"IQ1_S",25:"IQ4_NL",26:"IQ3_S",27:"IQ3_M",28:"IQ2_S",
+         29:"IQ2_M",30:"IQ4_XS",31:"IQ1_M",32:"BF16",36:"MXFP4_MOE"}
+
+
+def gguf_header(path: pathlib.Path) -> dict:
+    """Read only the GGUF key/value header. Never touches the tensor payload."""
+    try:
+        with path.open("rb") as handle:
+            if handle.read(4) != b"GGUF":
+                return {}
+            struct.unpack("<I", handle.read(4))[0]
+            struct.unpack("<Q", handle.read(8))[0]
+            n_kv = struct.unpack("<Q", handle.read(8))[0]
+
+            def rstr():
+                n = struct.unpack("<Q", handle.read(8))[0]
+                return handle.read(n).decode("utf-8", "replace")
+
+            def rval(t):
+                if t == 8:
+                    return rstr()
+                if t == 9:
+                    et = struct.unpack("<I", handle.read(4))[0]
+                    n = struct.unpack("<Q", handle.read(8))[0]
+                    if et == 8:
+                        for _ in range(n):
+                            rstr()
+                        return f"<{n} strings>"
+                    if et == 9:
+                        return f"<{n} arrays>"
+                    fmt = GG_TYPES[et]
+                    size = struct.calcsize(fmt)
+                    vals = [struct.unpack(fmt, handle.read(size))[0] for _ in range(n)]
+                    return vals if n <= 8 else f"<{n} values>"
+                fmt = GG_TYPES[t]
+                return struct.unpack(fmt, handle.read(struct.calcsize(fmt)))[0]
+
+            out = {}
+            for _ in range(min(n_kv, 400)):
+                key = rstr()
+                t = struct.unpack("<I", handle.read(4))[0]
+                try:
+                    out[key] = rval(t)
+                except Exception:
+                    break
+            return out
+    except (OSError, struct.error, KeyError):
+        return {}
+
+
+def facts_from_gguf(path: pathlib.Path) -> dict:
+    kv = gguf_header(path)
+    if not kv:
+        return {}
+    arch = kv.get("general.architecture", "")
+
+    def get(name):
+        for key in (f"{arch}.{name}", name):
+            if key in kv:
+                return kv[key]
+        return None
+
+    ftype = kv.get("general.file_type")
+    experts, used = get("expert_count"), get("expert_used_count")
+    return {k: v for k, v in {
+        "arch": arch or None,
+        "name": kv.get("general.name"),
+        "size_label": kv.get("general.size_label"),
+        "precision": FTYPE.get(ftype, ftype if ftype is None else f"ftype{ftype}"),
+        "layers": get("block_count"),
+        "width": get("embedding_length"),
+        "experts": experts,
+        "experts_used": used,
+        "train_ctx": get("context_length"),
+    }.items() if v is not None}
+
+
+def facts_from_config(directory: pathlib.Path) -> dict:
+    config = directory / "config.json"
+    if not config.is_file():
+        return {}
+    try:
+        data = json.loads(config.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    quant = (data.get("quantization_config") or {}).get("quant_method")
+    return {k: v for k, v in {
+        "arch": (data.get("architectures") or [None])[0],
+        "layers": data.get("num_hidden_layers"),
+        "width": data.get("hidden_size"),
+        "experts": data.get("num_experts") or data.get("n_routed_experts"),
+        "experts_used": data.get("num_experts_per_tok"),
+        "train_ctx": data.get("max_position_embeddings"),
+        "precision": (quant or data.get("torch_dtype") or "").upper() or None,
+    }.items() if v is not None}
+
+
+def infer_repo(directory: pathlib.Path, roots: list[pathlib.Path]) -> str | None:
+    """Recover 'org/repo' when the directory layout preserves it."""
+    for root in roots:
+        try:
+            rel = directory.relative_to(root)
+        except ValueError:
+            continue
+        parts = [p for p in rel.parts if p not in (".", "")]
+        for i in range(len(parts) - 1):
+            if "GGUF" in parts[i + 1].upper() or parts[i] in (
+                    "unsloth", "bartowski", "lmstudio-community", "mradermacher",
+                    "TeichAI", "Jackrong", "AesSedai", "nvidia", "Qwen"):
+                return f"{parts[i]}/{parts[i + 1]}"
+        if len(parts) >= 2:
+            return "/".join(parts[:2]) if "GGUF" in parts[1].upper() else None
+    return None
+
+
+def scan(roots: list[str], max_depth: int) -> list[dict]:
+    resolved = [pathlib.Path(os.path.expanduser(r)) for r in roots]
+    sets: dict[tuple, dict] = {}
+
+    for root in resolved:
+        if not root.exists():
+            continue
+        base_depth = len(root.parts)
+        for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
+            here = pathlib.Path(dirpath)
+            if len(here.parts) - base_depth >= max_depth:
+                dirnames[:] = []
+            dirnames[:] = [d for d in dirnames if d not in (".git", ".cache", "__pycache__")]
+            for filename in filenames:
+                match = SHARD.match(filename) or PLAIN.match(filename)
+                if not match:
+                    continue
+                groups = match.groupdict()
+                stem, ext = groups["stem"], groups["ext"]
+                key = (str(here), stem, ext)
+                path = here / filename
+                try:
+                    size = path.stat().st_size
+                except OSError:
+                    continue
+                entry = sets.setdefault(key, {
+                    "directory": str(here), "stem": stem, "format": ext,
+                    "bytes": 0, "shards": 0, "first": None,
+                    "expected_shards": int(groups["total"]) if "total" in groups else 1,
+                })
+                entry["bytes"] += size
+                entry["shards"] += 1
+                index = int(groups.get("idx", 1)) if "idx" in groups else 1
+                if index == 1 or entry["first"] is None:
+                    entry["first"] = str(path)
+
+    out = []
+    for entry in sets.values():
+        directory = pathlib.Path(entry["directory"])
+        if entry["format"] == "safetensors" or entry["stem"] in ("model", "consolidated"):
+            entry["stem"] = directory.name
+        if entry["format"] == "gguf" and entry["first"]:
+            entry.update(facts_from_gguf(pathlib.Path(entry["first"])))
+        else:
+            entry.update(facts_from_config(directory))
+        if not entry.get("precision"):
+            found = QUANT.search(entry["stem"])
+            if found:
+                entry["precision"] = found.group(1).upper()
+        entry["repo"] = infer_repo(directory, resolved)
+        entry["complete"] = entry["shards"] == entry["expected_shards"]
+        out.append(entry)
+    return sorted(out, key=lambda e: -e["bytes"])
+
+
+def human(nbytes: int) -> str:
+    return f"{nbytes / 2**30:,.1f} GiB"
+
+
+def render(sources: list[tuple[str, str]]) -> str:
+    hosts = []
+    for label, path in sources:
+        hosts.append((label, json.loads(pathlib.Path(path).read_text())))
+
+    lines = ["# exec-env-models — Weight Inventory", "",
+             "> Catalogue of every model weight file across the ExAIRt machines.",
+             "> Generated by `toolchain/model-inventory`.", ""]
+
+    grand = sum(sum(e["bytes"] for e in entries) for _, entries in hosts)
+    lines += ["## 1. Totals", "",
+              "| Location | Model sets | On disk |", "| --- | ---: | ---: |"]
+    for label, entries in hosts:
+        lines.append(f"| {label} | {len(entries)} | {human(sum(e['bytes'] for e in entries))} |")
+    lines.append(f"| **All locations** | **{sum(len(e) for _, e in hosts)}** | **{human(grand)}** |")
+    lines.append("")
+
+    incomplete = [(label, e) for label, entries in hosts for e in entries if not e["complete"]]
+    if incomplete:
+        lines += ["## 2. Incomplete sets (do not trust these)", "",
+                  "| Location | Model | Shards | On disk |", "| --- | --- | ---: | ---: |"]
+        for label, entry in incomplete:
+            lines.append(f"| {label} | `{entry['stem']}` | {entry['shards']} of "
+                         f"{entry['expected_shards']} | {human(entry['bytes'])} |")
+        lines.append("")
+
+    # Duplicates matter: the same weights sit in up to four places, and the
+    # consolidation plan needs to know which copies are redundant.
+    seen: dict[tuple, list] = {}
+    for label, entries in hosts:
+        for entry in entries:
+            seen.setdefault((entry["stem"], entry["bytes"]), []).append(label)
+    dupes = {k: v for k, v in seen.items() if len(set(v)) > 1}
+    section = 3 if incomplete else 2
+    if dupes:
+        reclaimable = sum(size * (len(set(labels)) - 1)
+                          for (_, size), labels in dupes.items())
+        lines += [f"## {section}. Duplicated across locations", "",
+                  f"{len(dupes)} model sets exist in more than one place; "
+                  f"collapsing to a single copy would free {human(reclaimable)}.", "",
+                  "| Model | Size each | Copies in |", "| --- | ---: | --- |"]
+        for (stem, size), labels in sorted(dupes.items(), key=lambda x: -x[0][1]):
+            names = ", ".join(sorted(set(labels)))
+            lines.append(f"| `{stem}` | {human(size)} | {names} |")
+        lines.append("")
+        section += 1
+
+    for label, entries in hosts:
+        lines += [f"## {section}. {label}", ""]
+        section += 1
+        if not entries:
+            lines += ["_No weight files found._", ""]
+            continue
+        lines += ["| Model | Precision | Arch | Layers | Active | On disk | Repo | Path |",
+                  "| --- | --- | --- | ---: | --- | ---: | --- | --- |"]
+        for entry in entries:
+            experts = entry.get("experts")
+            used = entry.get("experts_used")
+            active = f"{used}/{experts} experts" if experts and used else (
+                "dense" if entry.get("layers") and not experts else "—")
+            flag = "" if entry["complete"] else " ⚠️"
+            lines.append(
+                f"| `{entry['stem']}`{flag} | {entry.get('precision') or '—'} | "
+                f"{entry.get('arch') or '—'} | {entry.get('layers') or '—'} | {active} | "
+                f"{human(entry['bytes'])} | "
+                f"{'`' + entry['repo'] + '`' if entry.get('repo') else '—'} | "
+                f"`{entry['directory']}` |")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--scan", action="store_true")
+    parser.add_argument("--root", action="append", default=[])
+    parser.add_argument("--max-depth", type=int, default=6)
+    parser.add_argument("--render", action="append", default=[],
+                        help="label=path.json (repeatable)")
+    args = parser.parse_args()
+
+    if args.scan:
+        json.dump(scan(args.root, args.max_depth), sys.stdout, indent=1)
+        return 0
+    if args.render:
+        pairs = []
+        for item in args.render:
+            label, _, path = item.partition("=")
+            pairs.append((label, path))
+        sys.stdout.write(render(pairs))
+        return 0
+    parser.error("use --scan or --render")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

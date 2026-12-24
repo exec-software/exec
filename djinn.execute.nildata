@@ -15,6 +15,6 @@ object
   build is an object
     output is "djinn-void"
     install is "djinn-runtime"
-    in-source-debug is "code"
+    inSourceDebug is "code"
   end object
 end object
