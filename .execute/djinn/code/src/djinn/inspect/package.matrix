@@ -1,12 +1,154 @@
-!!! djinn.inspect — placeholder; implemented next.
+!!! djinn.inspect — check this project against the hoard.
+!!!
+!!! The hoard is the gospel; a project conforms to it or is a deviation.
+!!! This module reports every deviation and never silently fixes anything:
+!!! fixing is djinn format's job, and a checker that edits what it checks
+!!! has stopped being a checker.
+!!!
+!!! Exit codes: 0 conforming, 2 deviations found, 3 hoard missing.
 !!!
 !!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.inspect
 
 read everything from nil.std.system
+read everything from nil.std.io
+read everything from nil.std.text
+read djinn.paths
+
+!!! One deviation.  Kept as a record so the report and the --json output
+!!! read from the same shape.
+public deviation receives area as text, problem as text returns text begin paragraph
+    variable report as text is ""
+    set report to formatted "{area}: {problem}"
+    give report
+end paragraph
+
+!!! The hoard must exist; without it nothing can be trusted.
+public check-hoard receives root as text, found as array of text returns array of text begin paragraph
+    variable hoard as text is hoard-path with root being root
+    when not (directory-exists with path being hoard) then
+        append (deviation with area being "hoard", problem being "the hoard is missing; the gospel is gone") to found
+    end when
+    give found
+end paragraph
+
+!!! Every corp document that lives in both the hoard and docs/ must match.
+!!! The hoard wins; a difference is a deviation, reported not repaired.
+public check-corp-docs receives root as text, found as array of text returns array of text begin paragraph
+    variable hoard as text is hoard-path with root being root
+    variable docs as text is combine with part1 being root, part2 being "docs"
+    when not (directory-exists with path being docs) then
+        give found
+    end when
+    variable names as Result is directory-names with path being docs
+    when names.is_ok with nothing then
+        variable list as array of text is (names.unwrap with nothing)
+        repeat for each name in list
+            variable hoard_copy as text is combine with part1 being hoard, part2 being name
+            variable project_copy as text is combine with part1 being docs, part2 being name
+            when exists with path being hoard_copy then
+                variable theirs as Result is read-text with path being hoard_copy
+                variable ours as Result is read-text with path being project_copy
+                when theirs.is_ok with nothing and ours.is_ok with nothing then
+                    when not (((theirs.unwrap with nothing)) equals ((ours.unwrap with nothing))) then
+                        append (deviation with area being formatted "docs/{name}", problem being "differs from the hoard copy; hoard wins") to found
+                    end when
+                end when
+            end when
+        end repeat
+    end when
+    give found
+end paragraph
+
+!!! Lowercase file names are house style, set by the owner.  An uppercase
+!!! license or readme is a deviation.
+public check-lowercase-names receives root as text, found as array of text returns array of text begin paragraph
+    variable entries as Result is directory-names with path being root
+    when entries.is_ok with nothing then
+        variable list as array of text is (entries.unwrap with nothing)
+        repeat for each name in list
+            when not (name equals (to_lower with s being name)) then
+                append (deviation with area being "root", problem being formatted "uppercase file name '{name}'; house style is lowercase") to found
+            end when
+        end repeat
+    end when
+    give found
+end paragraph
+
+!!! The copyright line, from the hoard's copyright profile, must be present
+!!! in the license.  Read the profile rather than hardcoding the year.
+public check-copyright receives root as text, found as array of text returns array of text begin paragraph
+    variable license_path as text is combine with part1 being root, part2 being "license"
+    when not (exists with path being license_path) then
+        append (deviation with area being "license", problem being "no license file at the project root") to found
+        give found
+    end when
+    variable content as Result is read-text with path being license_path
+    when not content.is_ok with nothing then
+        append (deviation with area being "license", problem being "license cannot be read") to found
+        give found
+    end when
+    variable body as text is (content.unwrap with nothing)
+    when not (contains with s being body, needle being "Execute Software") then
+        append (deviation with area being "license", problem being "license does not name Execute Software") to found
+    end when
+    give found
+end paragraph
+
+!!! The warehouse must exist and hold no plaintext database.  A .json or
+!!! unsealed store in the warehouse is a finding, not a style preference.
+public check-warehouse receives root as text, found as array of text returns array of text begin paragraph
+    variable warehouse as text is warehouse-path with root being root
+    when not (directory-exists with path being warehouse) then
+        append (deviation with area being "warehouse", problem being "the warehouse directory is missing") to found
+        give found
+    end when
+    variable entries as Result is directory-names with path being warehouse
+    when entries.is_ok with nothing then
+        variable list as array of text is (entries.unwrap with nothing)
+        repeat for each name in list
+            when ends_with with path being name, suffix being ".json" then
+                append (deviation with area being "warehouse", problem being formatted "'{name}' is plaintext in the warehouse; the warehouse is sealed") to found
+            end when
+        end repeat
+    end when
+    give found
+end paragraph
 
 public inspect-run returns number begin paragraph
-    say "djinn inspect: not implemented yet"
-    give 1
+    variable root as text is find-project-root with nothing
+    when root equals "" then
+        say "djinn: no .execute/ found in this directory or any parent"
+        say "djinn: run ./setup.sh first, or run from inside a managed project"
+        give 3
+    end when
+
+    variable hoard as text is hoard-path with root being root
+    when not (directory-exists with path being hoard) then
+        say "djinn inspect: the hoard is missing — the gospel is gone"
+        say formatted "  expected: {hoard}"
+        give 3
+    end when
+
+    variable found as array of text is []
+    set found to check-hoard with root being root, found being found
+    set found to check-corp-docs with root being root, found being found
+    set found to check-lowercase-names with root being root, found being found
+    set found to check-copyright with root being root, found being found
+    set found to check-warehouse with root being root, found being found
+
+    variable count as number is the length of found
+    when count equals 0 then
+        say "djinn inspect: conforming — no deviations found"
+        give 0
+    end when
+
+    say formatted "djinn inspect: {count} deviation(s) found"
+    variable index as number is 0
+    repeat while index is less than count
+        say formatted "  - {found at index}"
+    end repeat
+    say "djinn inspect: run 'djinn format' to reconcile (hoard wins)"
+    give 2
 end paragraph

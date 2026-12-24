@@ -1,0 +1,20 @@
+nildata 1
+object
+  schema is "djinn.project.v1"
+  name is "execute"
+  version is "v1-rc.1"
+  tags is an array
+    item is "matrix"
+    item is "ny"
+  end array
+  areas is an array
+    item is "code"
+    item is "docs"
+    item is "logs"
+  end array
+  build is an object
+    output is "djinn-void"
+    install is "djinn-runtime"
+    in-source-debug is "code"
+  end object
+end object

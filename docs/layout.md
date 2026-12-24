@@ -20,12 +20,53 @@ execute/                     ← clone this; it becomes your project
 ├── readme.md
 ├── seed.md                  the reconstruct-it-cold document
 ├── VERSION                  one line, the Execute rolling version
+├── djinn.<name>.nildata     the project canon (see below)
 ├── docs/                    the corp documentation, travelling in the repo
 ├── code/                    ← the project's own source goes here
 ├── logs/                    the project's own logs
 ├── .execute/                the managed pipeline (see below)
 └── setup.sh                 the one script a fresh clone runs
 ```
+
+## The project canon — tags, not workflows
+
+`setup.sh --name <name>` writes **`djinn.<name>.nildata`** at the project
+root.  This is the project's declared form: what it is, what it builds, and
+where builds land.
+
+**It carries tags, not workflows.** The tags say what the project *is* —
+`c`, `matrix`, `ny`, `rust`, whatever it uses. The build system knows
+internally how each tag builds and where it installs. Individual projects
+arrange their own space outside `.execute/` however their language requires;
+Djinn routes builds to the right target from the tags. There is no per-project
+workflow definition to maintain — the tag *is* the configuration.
+
+```
+nildata 1
+object
+  schema is "djinn.project.v1"
+  name is "<project>"
+  version is "v1-rc.1"
+  tags is an array
+    item is "matrix"
+    item is "ny"
+  end array
+  areas is an array          ← which areas this project actually uses
+    item is "code"
+    item is "docs"
+    item is "logs"
+  end array
+  build is an object         ← where the pipeline puts things
+    output is "djinn-void"       ← all build output
+    install is "djinn-runtime"   ← passing builds, installed
+    in-source-debug is "code"    ← debug artifacts stay in source
+  end object
+end object
+```
+
+The canon is read by the build pipeline, by `djinn inspect`, and by the
+wizard. It is the one place a project states what it is; everything else
+derives from it.
 
 ## What setup builds
 

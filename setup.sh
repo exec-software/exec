@@ -123,12 +123,20 @@ if [ -n "$missing" ]; then
     exit 1
 fi
 
-# 7. The project name, recorded where later checks read it from one place.
+# 7. The project canon: djinn.<name>.nildata at the PROJECT ROOT, not under
+#    .execute/.  This is the project's declared form.  It carries TAGS, not
+#    workflows: the tags say what the project is (c, matrix, ny, rust, ...),
+#    and the build system knows internally how each tag builds and where it
+#    installs.  Individual projects arrange their own space outside .execute
+#    however their language requires; Djinn routes builds to the right target
+#    from the tags.  Written on first run (--name); kept after.
 if [ -n "$project_name" ]; then
-    canon="$exec_dir/djinn-runtime/canon.nildata"
-    if printf 'schema is "execute.project.v1"\nname is "%s"\n' "$project_name" > "$canon" 2>/dev/null; then
-        ok "project name recorded: $project_name"
-        note "canon written to $canon"
+    canon="$root/djinn.$project_name.nildata"
+    if [ -f "$canon" ]; then
+        note "project canon already present: $canon (kept)"
+    elif printf 'nildata 1\nobject\n  schema is "djinn.project.v1"\n  name is "%s"\n  version is "v1-rc.1"\n  tags is an array\n    item is "matrix"\n    item is "ny"\n  end array\n  areas is an array\n    item is "code"\n    item is "docs"\n    item is "logs"\n  end array\n  build is an object\n    output is "djinn-void"\n    install is "djinn-runtime"\n    in-source-debug is "code"\n  end object\nend object\n' "$project_name" > "$canon" 2>/dev/null; then
+        ok "project canon written: djinn.$project_name.nildata"
+        note "canon at $canon — the build pipeline reads this"
     else
         fail "could not write the project canon"
     fi
