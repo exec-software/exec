@@ -88,7 +88,21 @@ main returns number begin paragraph
             set result to seal-run with nothing
             stop switching
         case "vault" then
-            set result to vault-run with nothing
+            !!! `djinn vault <subcommand>`: init and unlock live in djinn.seal
+            !!! (they need the key hierarchy, and djinn.vault cannot import
+            !!! djinn.seal without cycling).  Anything else is the vault's own
+            !!! command.
+            variable sub as text is ""
+            when (arg_count with nothing) is greater than 1 then
+                set sub to arg with index being 1
+            end when
+            when sub equals "init" then
+                set result to vault-init-run with nothing
+            otherwise when sub equals "unlock" then
+                set result to vault-unlock-run with nothing
+            otherwise
+                set result to vault-run with nothing
+            end when
             stop switching
         case "warehouse" then
             set result to warehouse-run with nothing
