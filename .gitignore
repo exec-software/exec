@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------------------
+# Execute corp baseline.  Do not remove entries above the project marker.
+# ---------------------------------------------------------------------------
+
+# Secrets.  The sealed vault IS committed; keys never are.
+*.key
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+id_rsa
+id_ed25519
+.env
+.env.*
+!.env.example
+credentials.json
+secrets.nildata
+.djinn/vault/*.unsealed
+.djinn/vault/key
+
+# The managed pipeline: generated areas.
+.djinn/temp/
+.djinn/devnull/
+.djinn/origin/
+.djinn/logs/
+.djinn/toolchain/*
+!.djinn/toolchain/*/src/
+!.djinn/toolchain/*/scripts/
+!.djinn/toolchain/*/nil.project.nildata
+!.djinn/toolchain/*/VERSION
+
+# Project logs: keep the directory, drop the contents.
+logs/*
+!logs/.gitkeep
+
+# Build output anywhere it should not be.
+build/
+dist/
+target/
+.nilbuild/
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.pyc
+__pycache__/
+
+# Agent and editor state.
+.claude/
+.antimatter/
+.aider*
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# ---------------------------------------------------------------------------
+# Project ignores below this marker.
+# ---------------------------------------------------------------------------
