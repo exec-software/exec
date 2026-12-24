@@ -19,16 +19,25 @@ secrets.nildata
 .djinn/vault/*.unsealed
 .djinn/vault/key
 
-# The managed pipeline: generated areas.
-.djinn/temp/
-.djinn/devnull/
-.djinn/origin/
-.djinn/logs/
-.djinn/toolchain/*
-!.djinn/toolchain/*/src/
-!.djinn/toolchain/*/scripts/
-!.djinn/toolchain/*/nil.project.nildata
-!.djinn/toolchain/*/VERSION
+# The managed pipeline: generated areas.  .execute/ is created by setup.sh
+# and is never committed; everything under it is reproducible from source.
+/.execute/source/
+/.execute/void/
+/.execute/runtime/
+/.execute/audits/
+/.execute/logs/
+/.execute/vault/
+!.execute/vault/.gitkeep
+/.execute/canon/
+
+# The djinn tool's own working areas under .execute/djinn.
+/.execute/djinn/code/
+/.execute/djinn/auditing/
+/.execute/djinn/logs/*
+!.execute/djinn/logs/.gitkeep
+
+# Legacy ignore names from the pre-restructure layout.
+.djinn/
 
 # Project logs: keep the directory, drop the contents.
 logs/*
