@@ -127,9 +127,55 @@ end paragraph
 !!! vault's index and entries on disk — listing what is sealed, verifying an
 !!! entry against its content-address, removing one — is the next layer over
 !!! this foundation.
+!!! The vault directory from the args (--vault <dir>), or the project default.
+!!! arg 0 is the command name, arg 1 the subcommand, flags follow.
+public vault-dir-from-args returns text begin paragraph
+    variable vault-dir as text is ""
+    variable i as number is 2
+    repeat while i is less than (arg_count with nothing)
+        when (arg with index being i) equals "--vault" then
+            value next-i is i plus 1
+            when next-i is less than (arg_count with nothing) then
+                set vault-dir to (arg with index being next-i)
+                set i to next-i
+            end when
+        end when
+        set i to i plus 1
+    end repeat
+    when vault-dir equals "" then
+        set vault-dir to (combine with part1 being (get-current-directory with nothing), part2 being ".execute/djinn-runtime/vault")
+    end when
+    give vault-dir
+end paragraph
+
+!!! `djinn vault list` — enumerate the sealed entries.  Listing reads the index
+!!! only; it never decrypts, so it needs no key and reveals nothing about the
+!!! contents — just the names and content-addresses of what is sealed.
+public vault-list-run returns number begin paragraph
+    variable vault-dir is (vault-dir-from-args with nothing)
+    variable entries is (load-entries with vault-dir being vault-dir)
+    when (the length of entries) equals 0 then
+        say "the vault at " plus vault-dir plus " holds no sealed entries"
+        give 0
+    end when
+    say (formatted "the vault at {vault-dir} holds {the length of entries} sealed entry(ies):")
+    repeat for each entry in entries
+        say (formatted "  {entry.name}  ({entry.digest})")
+    end repeat
+    give 0
+end paragraph
+
 public vault-run returns number begin paragraph
-    say "djinn vault: the sealed-store layer is ready (vault key derived from the root key, entries sealed with the warehouse envelope and their content-address bound in);"
-    say "            the vault index and on-disk entry I/O is the next layer."
+    variable sub as text is ""
+    when (arg_count with nothing) is greater than 1 then
+        set sub to arg with index being 1
+    end when
+    when sub equals "list" then
+        give (vault-list-run with nothing)
+    end when
+    say "usage: djinn vault <init|unlock|list> [--vault <dir>]"
+    say "       init and unlock seal and open the vault's root key (djinn seal drives them);"
+    say "       list enumerates the sealed entries (names and content-addresses only)."
     give 1
 end paragraph
 !!! --- The vault index -------------------------------------------------------
