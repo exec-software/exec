@@ -43,7 +43,6 @@ read everything from nil.std.core
 read everything from nil.std.collections
 read everything from nil.std.io
 read everything from djinn.paths
-read everything from djinn.seal
 
 !!! The length of a per-shard key, in bytes.  256 bits, matching the database
 !!! and root keys.

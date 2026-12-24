@@ -33,6 +33,7 @@ read everything from nil.std.core
 read everything from nil.std.collections
 read everything from nil.std.io
 read everything from djinn.paths
+read everything from djinn.vault
 
 !!! The PBKDF2 iteration count for the unwrap key.
 !!!
@@ -143,15 +144,104 @@ public verifier-matches receives candidate-hex as text, stored-hex as text retur
 end paragraph
 !!! --- The seal command ------------------------------------------------------
 !!!
-!!! `djinn seal` seals a file or directory into the vault.  The key-derivation
-!!! layer above is the foundation it rests on: the passphrase unwraps the root
-!!! key, which seeds the per-database key, and that key encrypts the sealed
-!!! bytes with ChaCha20-Poly1305.  The vault file I/O — reading the wrapped root
-!!! key, writing the sealed payload, the verifier check on unlock — is the next
-!!! layer over this foundation.  Until it lands, the command reports what is
-!!! ready rather than pretending to seal.
+!!! `djinn seal <file>` seals a file into the vault.  The file's bytes are read,
+!!! the vault key is derived from the root key, and the vault stores the sealed
+!!! entry under the file's name (the envelope encryption and the content-address
+!!! binding are djinn.vault's; this command drives them).
+!!!
+!!! The root key comes from the DJINN_ROOT_KEY environment variable for now.
+!!! The interactive unlock — a passphrase unwrapping the vault's sealed root key
+!!! — is the next layer; until it lands, the root key is supplied from outside
+!!! so the sealing path can be exercised end to end.
 public seal-run returns number begin paragraph
-    say "djinn seal: the key-derivation layer is ready (passphrase -> unwrap key -> root key -> per-database key);"
-    say "            the vault file I/O that seals a file into the vault is the next layer."
-    give 1
+    when (arg_count with nothing) is less than 2 then
+        say "usage: djinn seal <file> [--vault <dir>] [--name <name>]"
+        say "       the root key is read from DJINN_ROOT_KEY (hex)"
+        give 1
+    end when
+
+    !!! arg 0 is the command name; the file is the next argument.
+    variable file-path is (arg with index being 1)
+    when not (exists with path being file-path) then
+        say ("djinn seal: no such file: " plus file-path)
+        give 1
+    end when
+
+    !!! The vault directory: --vault <dir> if given, else the project's runtime
+    !!! warehouse-adjacent vault area.
+    variable vault-dir as text is ""
+    variable i as number is 2
+    repeat while i is less than (arg_count with nothing)
+        when (arg with index being i) equals "--vault" then
+            value next-i is i plus 1
+            when next-i is less than (arg_count with nothing) then
+                set vault-dir to (arg with index being next-i)
+                set i to next-i
+            end when
+        end when
+        set i to i plus 1
+    end repeat
+    when vault-dir equals "" then
+        set vault-dir to (combine with part1 being (get-current-directory with nothing), part2 being ".execute/djinn-runtime/vault")
+    end when
+
+    !!! The entry name: --name <name> if given, else the file's own name.
+    variable entry-name as text is ""
+    variable j as number is 2
+    repeat while j is less than (arg_count with nothing)
+        when (arg with index being j) equals "--name" then
+            value next-j is j plus 1
+            when next-j is less than (arg_count with nothing) then
+                set entry-name to (arg with index being next-j)
+                set j to next-j
+            end when
+        end when
+        set j to j plus 1
+    end repeat
+    when entry-name equals "" then
+        set entry-name to file-path
+    end when
+
+    !!! The root key from the environment.
+    variable root-key-result is get-environment-variable with name being "DJINN_ROOT_KEY"
+    variable root-key-hex as text is ""
+    consider root-key-result
+        when Option.Some holding rk then begin block
+            set root-key-hex to rk
+        end block
+        otherwise
+            variable unused is 0
+    end consider
+    when root-key-hex equals "" then
+        say "djinn seal: DJINN_ROOT_KEY is not set (the interactive unlock is the next layer)"
+        give 1
+    end when
+
+    !!! Derive the vault key and seal the file.
+    variable vault-key is (derive-vault-key with root-key-hex being root-key-hex, vault-id being "default")
+    when vault-key equals "" then
+        say "djinn seal: could not derive the vault key from the root key"
+        give 1
+    end when
+
+    variable file-bytes is read-bytes with path being file-path
+    when file-bytes.is-error with nothing then
+        say ("djinn seal: cannot read " plus file-path)
+        give 1
+    end when
+
+    !!! WORKAROUND (nathan.md [NIL Framework]): read_bytes returns an array<u8>,
+    !!! and Matrix cannot carry a byte vector across a function boundary, so the
+    !!! file is hex-encoded here to reach the hex-taking vault interface.  When
+    !!! Matrix can carry a byte vector, this round trip goes away.
+    variable payload-hex is (hex-encode with data being vec-from with elements being file-bytes.unwrap with nothing)
+
+    variable stored is (store-entry with vault-dir being vault-dir, name being entry-name, payload-hex being payload-hex, vault-key-hex being vault-key)
+    when stored.name equals "" then
+        say "djinn seal: sealing the entry failed"
+        give 1
+    end when
+
+    say ("sealed " plus entry-name plus " into the vault at " plus vault-dir)
+    give 0
 end paragraph

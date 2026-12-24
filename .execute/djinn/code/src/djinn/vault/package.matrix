@@ -35,7 +35,6 @@ read everything from nil.std.core
 read everything from nil.std.collections
 read everything from nil.std.io
 read everything from djinn.paths
-read everything from djinn.seal
 read everything from djinn.warehouse
 
 !!! The label the vault's store key is derived under.  Distinct from the
