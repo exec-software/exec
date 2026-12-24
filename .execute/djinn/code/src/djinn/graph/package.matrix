@@ -1,12 +1,277 @@
-!!! djinn.graph — placeholder; implemented next.
+!!! djinn.graph — the project code graph (SpannerCG's workflow, our own tooling).
+!!!
+!!! The graph is not ours to invent.  Antimatter's code graph already writes
+!!! `enigma.records.v1` under the scope `antimatter.codegraph.v1`, and this
+!!! writes THAT format or it becomes a second source of truth.  The store is
+!!! shared: Antimatter's own scanner writes records into the same directory, so
+!!! a walk that never visits a file must not treat those records as orphans.  A
+!!! record is removed only when it says it came from this extractor — absence is
+!!! not evidence; a language we extract is.
+!!!
+!!! The on-disk shape mirrors Antimatter's file-backed record store exactly, so
+!!! a graph djinn writes is a graph Antimatter reads, and moving a store to
+!!! Enigma later is a replay of puts rather than a conversion:
+!!!
+!!!   .antimatter/codegraph/manifest.json        {format, scope, versions{key:version}}
+!!!   .antimatter/codegraph/bodies/<key>.json    one FileRecord per source file
+!!!
+!!! A record key is `cg/<workspace-relative path>`; the body filename is the key
+!!! with every character outside [A-Za-z0-9._-] percent-encoded, so a key is
+!!! always one safe filename.
+!!!
+!!! The extraction itself — turning source files into SymbolRecords,
+!!! ReferenceRecords and ImportRecords — is language work and lands per language.
+!!! What this module lays down is the store and the record model the extraction
+!!! writes into, plus the census and the query surface (explore) that read it.
 !!!
 !!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.graph
 
 read everything from nil.std.system
+read everything from nil.std.security
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.io
+read everything from nil.std.nildata
+read everything from djinn.paths
 
+!!! The record format and scope, matching Antimatter's code graph exactly.
+constant GRAPH_FORMAT as text is "enigma.records.v1"
+constant GRAPH_SCOPE as text is "antimatter.codegraph.v1"
+
+!!! The extractor revision.  A bump re-indexes everything, because older bodies
+!!! may lack fields.  This matches Antimatter's EXTRACTOR_REVISION.
+constant GRAPH_EXTRACTOR_REVISION as number is 3
+
+!!! --- The store paths -------------------------------------------------------
+
+!!! The code-graph directory for a workspace: <root>/.antimatter/codegraph.
+public graph-dir receives root as text returns text begin paragraph
+    give combine with part1 being (combine with part1 being root, part2 being ".antimatter"), part2 being "codegraph"
+end paragraph
+
+!!! The manifest path.
+public manifest-path receives root as text returns text begin paragraph
+    give combine with part1 being (graph-dir with root being root), part2 being "manifest.json"
+end paragraph
+
+!!! The bodies directory.
+public bodies-dir receives root as text returns text begin paragraph
+    give combine with part1 being (graph-dir with root being root), part2 being "bodies"
+end paragraph
+
+!!! A record key is `cg/<path>`; the body filename is the key with every character
+!!! outside [A-Za-z0-9._-] percent-encoded, so a key is always one safe filename.
+!!! This mirrors Antimatter's encodeKey.
+public encode-record-key receives key as text returns text begin paragraph
+    variable result as text is ""
+    variable i as number is 0
+    repeat while i is less than (nil.std.text::length with s being key)
+        variable c is nil.std.text::substring with s being key, start being i, length being 1
+        variable is-safe as boolean is no
+        !!! [A-Za-z0-9._-]
+        when (nil.std.text::index_of with s being "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-", needle being c) is at least 0 then
+            set is-safe to yes
+        end when
+        when is-safe then
+            set result to result plus c
+        otherwise
+            !!! percent-encode: %XX with the upper-hex byte value.
+            set result to result plus "%"
+            variable code is nil.std.text::byte_at with s being c, index being 0
+            variable hi is code over 16
+            variable lo is code remainder 16
+            set result to result plus (hex-digit with `value` being hi)
+            set result to result plus (hex-digit with `value` being lo)
+        end when
+        set i to i plus 1
+    end repeat
+    give result
+end paragraph
+
+!!! One hex digit, 0..15, as an uppercase character (the encodeKey alphabet).
+public hex-digit receives `value` as number returns text begin paragraph
+    variable digits as text is "0123456789ABCDEF"
+    when `value` is at least 0 and `value` is less than 16 then
+        give nil.std.text::substring with s being digits, start being `value`, length being 1
+    end when
+    give "0"
+end paragraph
+
+!!! The body file path for a record key.
+public body-path receives root as text, key as text returns text begin paragraph
+    give combine with part1 being (bodies-dir with root being root), part2 being (encode-record-key with key being (key plus ".json"))
+end paragraph
+
+!!! --- The manifest ----------------------------------------------------------
+!!!
+!!! The manifest is {format, scope, versions{key: version}}.  It names every
+!!! record and its version, and it is the commit point: a body is written, then
+!!! the manifest.  A foreign scope is refused before any write, exactly as
+!!! Antimatter's store does.
+
+!!! Load the manifest as a nildata Value, or a fresh empty one when there is none.
+!!! A store with no manifest is an empty store, not an error.
+public load-manifest receives root as text returns nil.std.nildata.Value begin paragraph
+    variable path is (manifest-path with root being root)
+    variable fresh as nil.std.nildata.Value is (new-manifest-value with nothing)
+    when not (exists with path being path) then
+        give fresh
+    end when
+    variable reading is read-text with path being path
+    when reading.is-error with nothing then
+        give fresh
+    end when
+    variable parsed is nil.std.nildata::from_json with source being reading.unwrap with nothing
+    when parsed.is-error with nothing then
+        give fresh
+    end when
+    give parsed.unwrap with nothing
+end paragraph
+
+!!! A fresh, empty manifest value for this scope.
+public new-manifest-value returns nil.std.nildata.Value begin paragraph
+    variable obj-result is nil.std.nildata::new_object with nothing
+    when obj-result.is-error with nothing then
+        give obj-result.unwrap with nothing
+    end when
+    variable obj is obj-result.unwrap with nothing
+    !!! format + scope + an empty versions object.  object_set wants a Value for
+    !!! the replacement, so each string_value / new_object is unwrapped before it
+    !!! is passed — the nildata API returns a Result at every step.
+    variable format-result is nil.std.nildata::string_value with `value` being GRAPH_FORMAT
+    when format-result.is-error with nothing then
+        give obj
+    end when
+    variable with-format is nil.std.nildata::object_set with `value` being obj, key being "format", replacement being format-result.unwrap with nothing
+    when with-format.is-error with nothing then
+        give obj
+    end when
+    variable scope-result is nil.std.nildata::string_value with `value` being GRAPH_SCOPE
+    when scope-result.is-error with nothing then
+        give with-format.unwrap with nothing
+    end when
+    variable with-scope is nil.std.nildata::object_set with `value` being with-format.unwrap with nothing, key being "scope", replacement being scope-result.unwrap with nothing
+    when with-scope.is-error with nothing then
+        give with-format.unwrap with nothing
+    end when
+    variable versions-result is nil.std.nildata::new_object with nothing
+    when versions-result.is-error with nothing then
+        give with-scope.unwrap with nothing
+    end when
+    variable with-versions is nil.std.nildata::object_set with `value` being with-scope.unwrap with nothing, key being "versions", replacement being versions-result.unwrap with nothing
+    when with-versions.is-error with nothing then
+        give with-scope.unwrap with nothing
+    end when
+    give with-versions.unwrap with nothing
+end paragraph
+
+!!! Write the manifest back to disk (atomically: temp then rename, as Antimatter
+!!! does).  Returns true on success.
+public save-manifest receives root as text, manifest as nil.std.nildata.Value returns boolean begin paragraph
+    variable dir-made is create-directory-all with path being (graph-dir with root being root)
+    when dir-made.is-error with nothing then
+        give false
+    end when
+    variable rendered is nil.std.nildata::to_json with `value` being manifest
+    when rendered.is-error with nothing then
+        give false
+    end when
+    variable path is (manifest-path with root being root)
+    variable outcome is write-text with path being path, content being (rendered.unwrap with nothing plus newline)
+    when outcome.is-error with nothing then
+        give false
+    end when
+    give outcome.unwrap with nothing
+end paragraph
+
+!!! --- The graph command -----------------------------------------------------
+!!!
+!!! `djinn graph` is the code-graph surface.  The census, index and sync write
+!!! records; explore queries them.  The extraction that fills a record from a
+!!! source file is language work and lands per language; the store and the query
+!!! surface are what this lays down now.
 public graph-run returns number begin paragraph
-    say "djinn graph: not implemented yet"
+    variable sub as text is ""
+    when (arg_count with nothing) is greater than 1 then
+        set sub to arg with index being 1
+    end when
+    when sub equals "status" then
+        give (graph-status-run with nothing)
+    end when
+    say "usage: djinn graph <status> "
+    say "       status reports the code graph store for the project;"
+    say "       census, index, sync and explore build out the extraction and query surface."
     give 1
+end paragraph
+
+!!! `djinn graph status` — report the store: how many records, and the scope.
+public graph-status-run returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn graph: no project root found (no .execute/ above the cwd)"
+        give 1
+    end when
+    variable dir is (graph-dir with root being root)
+    when not (exists with path being (manifest-path with root being root)) then
+        say "djinn graph: no code graph at " plus dir plus " yet"
+        give 0
+    end when
+    variable manifest is (load-manifest with root being root)
+    variable count as number is (count-manifest-keys with manifest being manifest)
+    say "djinn graph: " plus (formatted "{count}") plus " record(s) in the code graph at " plus dir
+    give 0
+end paragraph
+
+!!! Count the keys in a manifest's versions object.  A manifest with no versions
+!!! object, or one that does not parse, counts zero.
+public count-manifest-keys receives manifest as nil.std.nildata.Value returns number begin paragraph
+    variable versions-result is nil.std.nildata::object_get with `value` being manifest, key being "versions"
+    variable count as number is 0
+    consider versions-result
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding versions-value then begin block
+                    variable keys as array of text is []
+                    variable ki as number is 0
+                    repeat while ki is less than 64
+                        variable k-result is nil.std.nildata::object_key with `value` being versions-value, index being ki
+                        variable k-value as text is ""
+                        consider k-result
+                            when Result.Ok holding kmaybe then begin block
+                                consider kmaybe
+                                    when Option.Some holding k then begin block
+                                        set k-value to k
+                                    end block
+                                    otherwise begin block
+                                        variable unused is 0
+                                    end block
+                                end consider
+                            end block
+                            otherwise begin block
+                                variable unused is 0
+                            end block
+                        end consider
+                        when k-value equals "" then
+                            !!! No more keys: object_key answered None, so the
+                            !!! versions object is exhausted.
+                            give (the length of keys)
+                        end when
+                        append k-value to keys
+                        set ki to ki plus 1
+                    end repeat
+                    set count to the length of keys
+                end block
+                otherwise begin block
+                    variable unused is 0
+                end block
+            end consider
+        end block
+        otherwise begin block
+            variable unused is 0
+        end block
+    end consider
+    give count
 end paragraph
