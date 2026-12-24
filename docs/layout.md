@@ -34,7 +34,7 @@ names say what each area is; the hoard is the gospel everything conforms to.
 
 ```
 .execute/
-├── djinn.exe          the built tool, installed at the root of .execute
+├── djinn.an          the built tool, installed at the root of .execute
 ├── djinn/             Djinn's in-source working folder.  All Djinn code
 │   │                  lives in djinn/code/, modular and versioned per
 │   │                  the hoard's standards documents.
@@ -53,14 +53,14 @@ names say what each area is; the hoard is the gospel everything conforms to.
 │   ├── prompts/       the agent prompts that travel with the runtime
 │   └── analysis/      the language surface files
 ├── djinn-void/        the void: temp clones, scratch, trash.  Never canon.
-├── djinn-templates/   what djinn.exe generates from the hoard templates
-└── djinn-licensing/   licensing artifacts djinn.exe produces
+├── djinn-templates/   what djinn.an generates from the hoard templates
+└── djinn-licensing/   licensing artifacts djinn.an produces
 ```
 
 The order is the point, and each arrow is a different kind of thing:
 
 ```
-djinn-void/  ──build──▶  djinn-runtime/  ──install──▶  .execute/djinn.exe
+djinn-void/  ──build──▶  djinn-runtime/  ──install──▶  .execute/djinn.an
 (void)                   (organized, versioned)         (the tool)
 ```
 
@@ -87,7 +87,7 @@ devs holding the key to decrypt what is private. See the warehouse rule below.
 
 Djinn's own source. All of it lives in `djinn/code/`, modular and versioned
 per the hoard's standards documents. This is the working folder the build exe
-is built from; the built `djinn.exe` is installed at the root of `.execute/`,
+is built from; the built `djinn.an` is installed at the root of `.execute/`,
 not left in the source tree.
 
 > **Source only.** No binaries in `djinn/`. A binary found in the working
@@ -120,7 +120,7 @@ void is a source of truth; it can be wiped at any time.
 
 ### `djinn-templates/` and `djinn-licensing/` — what the tool generates
 
-`djinn-templates/` is what `djinn.exe` generates from the hoard's templates.
+`djinn-templates/` is what `djinn.an` generates from the hoard's templates.
 `djinn-licensing/` holds the licensing artifacts it produces. Both are
 generated output, reproducible from the hoard, and never hand-edited.
 
@@ -153,7 +153,7 @@ loses the distinction permanently.
 | `code/` | yes |
 | `logs/` | the directory only, via `.gitkeep` |
 | `.execute/djinn/code/` | yes — Djinn's source |
-| `.execute/djinn.exe` | no — built, installed by the pipeline |
+| `.execute/djinn.an` | no — built, installed by the pipeline |
 | `.execute/djinn-void/` | no — the void |
 | `.execute/djinn-runtime/warehouse/` contents | no — dual-encrypted; the key is not here |
 | `.execute/djinn-templates/`, `djinn-licensing/` contents | no — generated |

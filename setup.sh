@@ -6,7 +6,10 @@
 # The layout (docs are in djinn-hoard, which is the gospel):
 #
 #   .execute/
-#   ├── djinn.exe          the built tool, installed at the root of .execute
+#   ├── djinn.an           the built tool, installed at the root of .execute
+#   │                      (.an: Anomalous has no file extensions; the tool
+#   │                      is an embedded VM, so the extension is the same
+#   │                      on every OS)
 #   ├── djinn/             Djinn's in-source working folder; all code in code/
 #   ├── djinn-hoard/       the gospel documents: canon, standards, prompts,
 #   │                      templates, profiles.  Everything conforms to this.
@@ -15,8 +18,8 @@
 #   │                      here, organized and versioned.  The Enigma
 #   │                      databases live under runtime/warehouse.
 #   ├── djinn-void/        the void: temp clones, scratch, trash.  Never canon.
-#   ├── djinn-templates/   what djinn.exe generates from the hoard templates
-#   └── djinn-licensing/   licensing artifacts djinn.exe produces
+#   ├── djinn-templates/   what djinn.an generates from the hoard templates
+#   └── djinn-licensing/   licensing artifacts djinn.an produces
 #
 # Failure rule, earned the hard way: if a step cannot be completed, report a
 # partial bootstrap, name the missing step, and exit non-zero.  This script
@@ -100,13 +103,13 @@ else
 fi
 
 # 5. Djinn.  Source lives in .execute/djinn/code; the exe installs to
-#    .execute/djinn.exe.  If the code is not written yet, say so plainly.
+#    .execute/djinn.an.  If the code is not written yet, say so plainly.
 if [ -d "$exec_dir/djinn/code" ] && [ -n "$(ls -A "$exec_dir/djinn/code" 2>/dev/null)" ]; then
     step "djinn code present; build is Djinn's own job once it exists"
-    if [ -x "$exec_dir/djinn.exe" ]; then
-        ok "djinn.exe installed"
+    if [ -x "$exec_dir/djinn.an" ]; then
+        ok "djinn.an installed"
     else
-        warn "djinn code present but djinn.exe is not built yet"
+        warn "djinn code present but djinn.an is not built yet"
     fi
 else
     warn "djinn/code is empty: the tool is not written yet (nothing is built beyond the scaffold)"
@@ -134,5 +137,5 @@ else
 fi
 
 ok 'runtime layout ready'
-printf '\nNext: continue in Djinn — .execute/djinn.exe once it is built.\n\n'
+printf '\nNext: continue in Djinn — .execute/djinn.an once it is built.\n\n'
 exit 0
