@@ -17,4 +17,13 @@ object
     install is "djinn-runtime"
     inSourceDebug is "code"
   end object
+  audit is an object
+    enabled is true
+    detectors is an array
+      item is "secrets"
+      item is "integrity"
+    end array
+    gateBuild is true
+    sweepMinutes is 30
+  end object
 end object

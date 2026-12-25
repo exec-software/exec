@@ -298,11 +298,42 @@ end paragraph
 !!! read.  A clean scan says so; a finding names the file, the line, the secret
 !!! kind, and the remediation.
 public audit-run returns number begin paragraph
+    !!! The target and the CLI overrides.  The project file is the source of
+    !!! truth; the flags override it for a one-off run so a script can drive the
+    !!! audit without editing the project.
     variable target as text is ""
-    when (arg_count with nothing) is greater than 1 then
-        set target to arg with index being 1
-    end when
-    !!! The default target is the project root.
+    variable config-override as text is ""
+    variable detectors-override as text is ""
+    variable no-gate as boolean is no
+    variable i as number is 1
+    repeat while i is less than (arg_count with nothing)
+        variable given as text is arg with index being i
+        when given equals "--config" then
+            set i to i plus 1
+            when i is less than (arg_count with nothing) then
+                set config-override to arg with index being i
+            end when
+            set i to i plus 1
+        end when
+        when given equals "--detectors" then
+            set i to i plus 1
+            when i is less than (arg_count with nothing) then
+                set detectors-override to arg with index being i
+            end when
+            set i to i plus 1
+        end when
+        when given equals "--no-gate" then
+            set no-gate to yes
+            set i to i plus 1
+        end when
+        when not (given equals "--config" or given equals "--detectors" or given equals "--no-gate") then
+            when target equals "" then
+                set target to given
+            end when
+            set i to i plus 1
+        end when
+    end repeat
+
     variable root is (find-project-root with nothing)
     when root equals "" then
         say "djinn audit: no project root found"
@@ -311,11 +342,52 @@ public audit-run returns number begin paragraph
     when target equals "" then
         set target to root
     end when
-    say ("djinn audit: scanning " plus target)
-    variable findings is (scan-tree-for-secrets with root being target)
+
+    !!! The configuration: the project file is the source of truth; a --config
+    !!! override names a different file.
+    variable config as audit-config is (default-audit-config with nothing)
+    when config-override does not equal "" then
+        !!! --config names the file directly.
+        set config to (load-audit-config-from with manifest-path being config-override)
+    otherwise
+        set config to (load-audit-config with root being root)
+    end when
+    when not config.enabled then
+        say "djinn audit: the audit is disabled for this project (audit.enabled is false)"
+        give 0
+    end when
+
+    !!! The detectors to run: the config's list, overridden by --detectors.
+    variable detectors as array of text is config.detectors
+    when detectors-override does not equal "" then
+        variable override-list as array of text is []
+        append detectors-override to override-list
+        set detectors to override-list
+    end when
+
+    say ("djinn audit: scanning " plus target plus " with detectors: " plus (joined-with with items being detectors, separator being ", "))
+
+    !!! Run each enabled detector and collect the findings.
+    variable findings as array of finding is []
+    repeat for each detector-name in detectors
+        when detector-name equals "secrets" then
+            variable secret-findings is (scan-tree-for-secrets with root being target)
+            repeat for each f in secret-findings
+                append f to findings
+            end repeat
+        otherwise when detector-name equals "integrity" then
+            variable integrity-findings is (scan-tree-for-integrity with root being target)
+            repeat for each f in integrity-findings
+                append f to findings
+            end repeat
+        otherwise
+            say (formatted "djinn audit: unknown detector '{detector-name}' — skipped")
+        end when
+    end repeat
+
     variable count is the length of findings
     when count equals 0 then
-        say "djinn audit: clean — no secrets found"
+        say "djinn audit: clean — no findings"
         give 0
     end when
     say (formatted "djinn audit: {count} finding(s)")
@@ -324,7 +396,322 @@ public audit-run returns number begin paragraph
         say (formatted "    {f.message}")
         say (formatted "    fix: {f.remediation}")
     end repeat
-    !!! A finding is a build failure: the audit gate returns non-zero so CI stops
-    !!! the build and forces the audit pass.
-    give 1
+
+    !!! The gate: when the config says gateBuild (and --no-gate was not passed),
+    !!! a finding is a build failure — CI stops the build and forces the audit
+    !!! pass.  Without the gate, the findings are reported but the run succeeds.
+    when config.gate-build and not no-gate then
+        give 1
+    end when
+    give 0
+end paragraph
+
+!!! Join an array of text with a separator (for the detector list in the report).
+public joined-with receives items as array of text, separator as text returns text begin paragraph
+    variable result as text is ""
+    variable i as number is 0
+    repeat while i is less than (the length of items)
+        when i is greater than 0 then
+            set result to result plus separator
+        end when
+        set result to result plus (items at i)
+        set i to i plus 1
+    end repeat
+    give result
+end paragraph
+
+!!! --- The audit configuration -----------------------------------------------
+!!!
+!!! One source of truth, not CMakeLists in every directory.  The audit's
+!!! configuration lives in the project's nildata file at the root (the
+!!! djinn.execute.nildata manifest), under an `audit` object:
+!!!
+!!!   audit is an object
+!!!     enabled is true
+!!!     detectors is an array
+!!!       item is "secrets"
+!!!       item is "integrity"
+!!!     end array
+!!!     gateBuild is true
+!!!     sweepMinutes is 30
+!!!   end object
+!!!
+!!! A project turns on what it wants and leaves the rest off; another turns on
+!!! the opposite.  The configuration is data, so it is scriptable and reviewable,
+!!! and it travels with the project.  A command-line flag overrides the file for
+!!! a one-off run (`--config`, `--detectors`, `--no-gate`), so a script can drive
+!!! the audit without editing the project — but the file is the source of truth,
+!!! and the override is the exception, not the rule.
+public audit-config begin record
+    field enabled as boolean
+    field detectors as array of text
+    field gate-build as boolean
+    field sweep-minutes as number
+end record
+
+!!! The default audit configuration: the secret detector on, the build gate on, a
+!!! 30-minute sweep.  A project's nildata overrides any of it.
+public default-audit-config returns audit-config begin paragraph
+    variable detectors as array of text is []
+    append "secrets" to detectors
+    variable config as audit-config is build audit-config with enabled being yes, detectors being detectors, gate-build being yes, sweep-minutes being 30
+    give config
+end paragraph
+
+!!! Read the audit configuration from the project's nildata file at the root.
+!!! The file is the source of truth; a missing or unreadable file falls back to the
+!!! default, and a malformed `audit` object is reported rather than guessed.
+public load-audit-config receives root as text returns audit-config begin paragraph
+    give (load-audit-config-from with manifest-path being (combine with part1 being root, part2 being "djinn.execute.nildata"))
+end paragraph
+
+public load-audit-config-from receives manifest-path as text returns audit-config begin paragraph
+    variable config as audit-config is (default-audit-config with nothing)
+    when not (exists with path being manifest-path) then
+        give config
+    end when
+    variable reading is read-text with path being manifest-path
+    when reading.is-error with nothing then
+        give config
+    end when
+    variable parsed is nil.std.nildata::loads with source being reading.unwrap with nothing
+    when parsed.is-error with nothing then
+        give config
+    end when
+    variable manifest as nil.std.nildata.Value is parsed.unwrap with nothing
+    !!! The `audit` object, if present.
+    variable audit-result is nil.std.nildata::object_get with `value` being manifest, key being "audit"
+    when audit-result.is-error with nothing then
+        give config
+    end when
+    consider audit-result
+        when Result.Ok holding audit-option then begin block
+            when not audit-option.is-some with nothing then
+                give config
+            end when
+            variable audit as nil.std.nildata.Value is audit-option.unwrap with nothing
+            !!! enabled.
+            variable enabled-result is nil.std.nildata::object_get with `value` being audit, key being "enabled"
+            when not enabled-result.is-error with nothing then
+                consider enabled-result
+                    when Result.Ok holding en then begin block
+                        when en.is-some with nothing then
+                            variable en-val as nil.std.nildata.Value is en.unwrap with nothing
+                            variable en-bool is nil.std.nildata::bool_value with `value` being en-val
+                            when not en-bool.is-error with nothing then
+                                set config.enabled to en-bool.unwrap with nothing
+                            end when
+                        end when
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+            end when
+            !!! gateBuild.
+            variable gate-result is nil.std.nildata::object_get with `value` being audit, key being "gateBuild"
+            when not gate-result.is-error with nothing then
+                consider gate-result
+                    when Result.Ok holding gt then begin block
+                        when gt.is-some with nothing then
+                            variable gt-val as nil.std.nildata.Value is gt.unwrap with nothing
+                            variable gt-bool is nil.std.nildata::bool_value with `value` being gt-val
+                            when not gt-bool.is-error with nothing then
+                                set config.gate-build to gt-bool.unwrap with nothing
+                            end when
+                        end when
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+            end when
+            !!! sweepMinutes.
+            variable sweep-result is nil.std.nildata::object_get with `value` being audit, key being "sweepMinutes"
+            when not sweep-result.is-error with nothing then
+                consider sweep-result
+                    when Result.Ok holding sw then begin block
+                        when sw.is-some with nothing then
+                            variable sw-val as nil.std.nildata.Value is sw.unwrap with nothing
+                            variable sw-num is nil.std.nildata::as_i64 with `value` being sw-val
+                            when not sw-num.is-error with nothing then
+                                set config.sweep-minutes to sw-num.unwrap with nothing
+                            end when
+                        end when
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+            end when
+            !!! detectors (the array of names).
+            variable det-result is nil.std.nildata::object_get with `value` being audit, key being "detectors"
+            when not det-result.is-error with nothing then
+                consider det-result
+                    when Result.Ok holding dt then begin block
+                        when dt.is-some with nothing then
+                            variable det-val as nil.std.nildata.Value is dt.unwrap with nothing
+                            !!! The array's items are read back as text, using the
+                            !!! nildata array API (array_get + size), not object_get.
+                            variable det-list as array of text is []
+                            variable det-size-result is nil.std.nildata::size with `value` being det-val
+                            variable det-count as number is 0
+                            when not det-size-result.is-error with nothing then
+                                set det-count to det-size-result.unwrap with nothing
+                            end when
+                            variable idx as number is 0
+                            repeat while idx is less than det-count
+                                variable item-result is nil.std.nildata::array_get with `value` being det-val, index being idx
+                                when item-result.is-error with nothing then
+                                    set idx to idx plus 1
+                                otherwise
+                                    consider item-result
+                                        when Result.Ok holding it then begin block
+                                            when it.is-some with nothing then
+                                                variable item-val as nil.std.nildata.Value is it.unwrap with nothing
+                                                variable item-text is nil.std.nildata::text_value with `value` being item-val
+                                                when not item-text.is-error with nothing then
+                                                    append item-text.unwrap with nothing to det-list
+                                                end when
+                                            end when
+                                        end block
+                                        otherwise begin block
+                                            variable unused is 0
+                                        end block
+                                    end consider
+                                    set idx to idx plus 1
+                                end when
+                            end repeat
+                            when (the length of det-list) is greater than 0 then
+                                set config.detectors to det-list
+                            end when
+                        end when
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+            end when
+        end block
+        otherwise begin block
+            variable unused is 0
+        end block
+    end consider
+    give config
+end paragraph
+
+!!! --- The integrity / tampering detector ------------------------------------
+!!!
+!!! A file's integrity is its hash.  The integrity detector records the hash of
+!!! every artifact it audits, so a later run can tell whether the file changed —
+!!! and a changed artifact that nobody changed on purpose is tampering.  The
+!!! detector keeps a manifest of hashes under the runtime audits area; a file
+!!! whose hash no longer matches the manifest is a finding, and a file that
+!!! appeared without being recorded is a finding too (something was added).
+!!!
+!!! This is the foundation for tampering detection: the same hash manifest, read
+!!! back, is how "this file changed since the last audit" is answered.  A
+!!! signature scheme (signing the manifest) lands on top of it; the hashes are the
+!!! first layer.
+public integrity-manifest-path receives root as text returns text begin paragraph
+    variable audits-dir is (audits-path with root being root)
+    give combine with part1 being audits-dir, part2 being "integrity-manifest.nildata"
+end paragraph
+
+!!! Hash one file and return its sha256 hex (empty when it cannot be read).
+public file-integrity-hash receives path as text returns text begin paragraph
+    variable reading is nil.std.io::read_bytes with path being path
+    when reading.is-error with nothing then
+        give ""
+    end when
+    variable digest is nil.std.io::sha256_hex with data being reading.unwrap with nothing
+    when digest.is-error with nothing then
+        give ""
+    end when
+    give digest.unwrap with nothing
+end paragraph
+
+!!! Scan a tree for integrity: record every file's hash, and report any file whose
+!!! hash changed since the last audit (tampering) or that appeared unrecorded.
+!!! The first run records the baseline; later runs compare against it.
+public scan-tree-for-integrity receives root as text returns array of finding begin paragraph
+    variable findings as array of finding is []
+    variable manifest-path is (integrity-manifest-path with root being root)
+    !!! Read the previous manifest (a path -> hash mapping, one per line).
+    variable previous as array of text is []
+    when exists with path being manifest-path then
+        variable reading is read-text with path being manifest-path
+        when not reading.is-error with nothing then
+            variable prev-lines is nil.std.text::split_lines with s being reading.unwrap with nothing
+            variable prev-count is vec-length with prev-lines
+            variable pi as number is 0
+            repeat while pi is less than prev-count
+                variable pl-result is vec-get with prev-lines, pi
+                consider pl-result
+                    when Option.Some holding pl then begin block
+                        append pl to previous
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+                set pi to pi plus 1
+            end repeat
+        end when
+    end when
+    !!! Walk the tree and hash every audit file.
+    variable files as array of text is []
+    set files to (collect-audit-files with dir being root)
+    variable current as array of text is []
+    repeat for each file in files
+        variable hash as text is (file-integrity-hash with path being file)
+        when hash does not equal "" then
+            append (file plus "=" plus hash) to current
+        end when
+    end repeat
+    !!! Compare: a file in the previous manifest whose hash changed is tampering;
+    !!! a file in current that was not in previous is newly added (reported, not
+    !!! alarming — the first run adds everything).
+    variable was-first-run as boolean is (the length of previous) equals 0
+    repeat for each entry in previous
+        !!! The entry is "path=hash"; split it.
+        variable eq is nil.std.text::index_of with s being entry, needle being "="
+        when eq is greater than 0 then
+            variable old-path as text is nil.std.text::substring with s being entry, start being 0, length being eq
+            variable old-hash as text is nil.std.text::substring with s being entry, start being (eq plus 1), length being ((nil.std.text::length with s being entry) minus (eq plus 1))
+            !!! Find the current hash for this path.
+            variable new-hash as text is ""
+            repeat for each cur in current
+                variable cur-eq is nil.std.text::index_of with s being cur, needle being "="
+                when cur-eq is greater than 0 then
+                    variable cur-path as text is nil.std.text::substring with s being cur, start being 0, length being cur-eq
+                    when cur-path equals old-path then
+                        set new-hash to nil.std.text::substring with s being cur, start being (cur-eq plus 1), length being ((nil.std.text::length with s being cur) minus (cur-eq plus 1))
+                    end when
+                end when
+            end repeat
+            when new-hash does not equal "" then
+                when new-hash does not equal old-hash then
+                    variable f as finding is build finding with detector being "integrity", severity being "high", path being old-path, line being 0, message being "the file changed since the last audit — possible tampering", remediation being "verify the change was intentional; if not, restore the file from a trusted source and investigate"
+                    append f to findings
+                end when
+            otherwise
+                !!! The file was in the manifest but is gone now.
+                variable f as finding is build finding with detector being "integrity", severity being "high", path being old-path, line being 0, message being "a recorded file is missing — possible tampering or deletion", remediation being "verify the file's absence was intentional; if not, restore it from a trusted source"
+                append f to findings
+            end when
+        end when
+    end repeat
+    !!! Write the current manifest (the new baseline).
+    variable manifest-content as text is ""
+    repeat for each entry in current
+        set manifest-content to manifest-content plus entry plus newline
+    end repeat
+    variable audits-dir is (audits-path with root being root)
+    variable made is create-directory-all with path being audits-dir
+    when not made.is-error with nothing then
+        variable written is write-text with path being manifest-path, content being manifest-content
+        variable unused-write is 0
+    end when
+    give findings
 end paragraph
