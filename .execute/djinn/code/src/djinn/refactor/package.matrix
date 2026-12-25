@@ -255,9 +255,11 @@ public validate-name-for-language receives name as text, language as text return
         !!! snake_case: lowercase letters, digits and underscores; no capitals,
         !!! no hyphens; must not start or end with an underscore.
         give is-snake-case with name being name
-    otherwise when language equals "typescript" or language equals "javascript" then
+    otherwise when language equals "typescript" or language equals "javascript" or language equals "php" or language equals "ts" or language equals "tsx" or language equals "js" or language equals "jsx" then
         !!! camelCase: lowercase first letter, then letters/digits; no hyphens,
-        !!! no underscores (the house TypeScript style is camelCase).
+        !!! no underscores (the house TypeScript/JavaScript/PHP style is camelCase).
+        !!! The graph record stores the language as the extension-derived name
+        !!! (ts, tsx, js, jsx), so both spellings are accepted.
         give is-camel-case with name being name
     otherwise
         !!! Ny, Matrix, and the house default: hyphenated-lowercase.  Lowercase

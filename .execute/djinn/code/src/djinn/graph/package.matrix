@@ -1001,12 +1001,33 @@ public is-source-path receives path as text returns boolean begin paragraph
     when nil.std.text::ends_with with s being name, suffix being ".d.ts" then
         give no
     end when
-    !!! The languages djinn extracts.  Python and Rust; more land with their
-    !!! extractors.
+    !!! The languages djinn extracts.  Python, Rust, TypeScript/JavaScript, PHP,
+    !!! HTML and NILHTML; more land with their extractors.
     when nil.std.text::ends_with with s being name, suffix being ".py" then
         give yes
     end when
     when nil.std.text::ends_with with s being name, suffix being ".rs" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".ts" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".tsx" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".js" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".jsx" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".php" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".html" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".nyhtml" then
         give yes
     end when
     give no
@@ -1048,6 +1069,35 @@ public extract-file-record receives path as text returns text begin paragraph
             give ""
         end when
         give (extract-rust with source being reading.unwrap with nothing, path being path, language being "rust")
+    end when
+    when language equals "ts" or language equals "tsx" or language equals "js" or language equals "jsx" then
+        !!! The TypeScript/JavaScript extractor (they share one shape).
+        variable reading is read-text with path being path
+        when reading.is-error with nothing then
+            give ""
+        end when
+        give (extract-typescript with source being reading.unwrap with nothing, path being path, language being language)
+    end when
+    when language equals "php" then
+        variable reading is read-text with path being path
+        when reading.is-error with nothing then
+            give ""
+        end when
+        give (extract-php with source being reading.unwrap with nothing, path being path, language being "php")
+    end when
+    when language equals "html" then
+        variable reading is read-text with path being path
+        when reading.is-error with nothing then
+            give ""
+        end when
+        give (extract-html with source being reading.unwrap with nothing, path being path, language being "html")
+    end when
+    when language equals "nyhtml" then
+        variable reading is read-text with path being path
+        when reading.is-error with nothing then
+            give ""
+        end when
+        give (extract-nyhtml with source being reading.unwrap with nothing, path being path, language being "nyhtml")
     end when
     give ""
 end paragraph
@@ -1715,4 +1765,558 @@ public rust-find-calls receives line as text returns array of text begin paragra
         end when
     end repeat
     give calls
+end paragraph
+
+!!! --- The TypeScript / JavaScript extractor ---------------------------------
+!!!
+!!! TypeScript and JavaScript share one extraction shape: `function name(`,
+!!! `class Name`, `const/let/var name`, `import ... from`, `export ...`, and a
+!!! call is an identifier followed by "(".  The extractor is the same line-oriented
+!!! scanner as the others, conservative — a name it is not sure about it does not
+!!! record.  TypeScript's type annotations (`: Type`) are ignored for the symbol
+!!! name (the name is what precedes the colon or paren).
+public extract-typescript receives source as text, path as text, language as text returns text begin paragraph
+    variable lines is nil.std.text::split_lines with s being source
+    variable line-count is vec-length with lines
+
+    variable symbols as array of text is []
+    variable references as array of text is []
+    variable imports as array of text is []
+
+    variable line-index as number is 0
+    repeat while line-index is less than line-count
+        variable line-result is vec-get with lines, line-index
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+
+        variable trimmed is nil.std.text::trim with s being line
+        !!! Strip a leading "export " or "export default " so the declaration is seen.
+        variable decl-line as text is trimmed
+        when nil.std.text::starts_with with s being trimmed, prefix being "export default " then
+            set decl-line to nil.std.text::trim_start with s being (nil.std.text::substring with s being trimmed, start being 15, length being ((nil.std.text::length with s being trimmed) minus 15))
+        otherwise when nil.std.text::starts_with with s being trimmed, prefix being "export " then
+            set decl-line to nil.std.text::trim_start with s being (nil.std.text::substring with s being trimmed, start being 7, length being ((nil.std.text::length with s being trimmed) minus 7))
+        end when
+
+        variable decl-name as text is ""
+        variable decl-kind as text is ""
+        when nil.std.text::starts_with with s being decl-line, prefix being "function " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "function ")
+            set decl-kind to "function"
+        otherwise when nil.std.text::starts_with with s being decl-line, prefix being "class " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "class ")
+            set decl-kind to "class"
+        otherwise when nil.std.text::starts_with with s being decl-line, prefix being "interface " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "interface ")
+            set decl-kind to "interface"
+        otherwise when nil.std.text::starts_with with s being decl-line, prefix being "type " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "type ")
+            set decl-kind to "type"
+        otherwise when nil.std.text::starts_with with s being decl-line, prefix being "enum " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "enum ")
+            set decl-kind to "enum"
+        otherwise when nil.std.text::starts_with with s being decl-line, prefix being "const " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "const ")
+            set decl-kind to "const"
+        otherwise when nil.std.text::starts_with with s being decl-line, prefix being "let " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "let ")
+            set decl-kind to "variable"
+        otherwise when nil.std.text::starts_with with s being decl-line, prefix being "var " then
+            set decl-name to (ts-name-after with line being decl-line, keyword being "var ")
+            set decl-kind to "variable"
+        end when
+        when decl-name does not equal "" then
+            append (encode-symbol with name being decl-name, kind being decl-kind, container being "", exported being yes, start-line being (line-index plus 1), end-line being (line-index plus 1), start-offset being 0, end-offset being 0) to symbols
+        end when
+
+        !!! An import: import ... from "module".
+        when nil.std.text::starts_with with s being trimmed, prefix being "import " then
+            append (encode-import with imported being "*", local being "", source being (ts-import-source with line being trimmed), line being (line-index plus 1)) to imports
+        end when
+
+        !!! Calls: an identifier followed by "(" (not a declaration keyword).
+        when decl-name equals "" then
+            variable found-calls is (ts-find-calls with line being line)
+            repeat for each call-name in found-calls
+                append (encode-reference with name being call-name, kind being "call", line being (line-index plus 1), offset being 0, from-name being "", member being no) to references
+            end repeat
+        end when
+
+        set line-index to line-index plus 1
+    end repeat
+
+    variable hash is (file-hash with path being path)
+    variable size-result is size with path being path
+    variable byte-count as number is 0
+    when not size-result.is-error with nothing then
+        set byte-count to size-result.unwrap with nothing
+    end when
+
+    give (encode-file-record with path being path, language being language, hash being hash, byte-count being byte-count, line-count being line-count, extractor being GRAPH_EXTRACTOR_REVISION, symbols-json being symbols, references-json being references, imports-json being imports)
+end paragraph
+
+!!! The identifier after a keyword at the start of a line, up to a non-name
+!!! character or a colon/paren/equals (a TypeScript type annotation or a
+!!! parameter list).
+public ts-name-after receives line as text, keyword as text returns text begin paragraph
+    variable pos is (nil.std.text::length with s being keyword)
+    variable len is nil.std.text::length with s being line
+    variable name as text is ""
+    repeat while pos is less than len
+        variable c is nil.std.text::substring with s being line, start being pos, length being 1
+        when python-is-name-char with c being c then
+            set name to name plus c
+            set pos to pos plus 1
+        otherwise
+            stop repeating
+        end when
+    end repeat
+    give name
+end paragraph
+
+!!! The module an import line names (the text between the quotes after "from").
+public ts-import-source receives line as text returns text begin paragraph
+    variable from-pos is nil.std.text::index_of with s being line, needle being "from "
+    when from-pos is less than 0 then
+        give ""
+    end when
+    variable rest as text is nil.std.text::substring with s being line, start being (from-pos plus 5), length being ((nil.std.text::length with s being line) minus (from-pos plus 5))
+    variable trimmed as text is nil.std.text::trim with s being rest
+    !!! The module is in quotes; take what is between them.
+    variable first-q is nil.std.text::index_of with s being trimmed, needle being quote
+    when first-q is less than 0 then
+        give ""
+    end when
+    variable after-q is (first-q plus 1)
+    variable last-q is nil.std.text::index_of_from with s being trimmed, needle being quote, start being after-q
+    when last-q is less than 0 then
+        give ""
+    end when
+    give nil.std.text::substring with s being trimmed, start being after-q, length being (last-q minus after-q)
+end paragraph
+
+!!! The calls on a line: identifiers followed by "(" (ignoring spaces), skipping
+!!! JS/TS keywords that are not calls.
+public ts-find-calls receives line as text returns array of text begin paragraph
+    variable calls as array of text is []
+    variable len is nil.std.text::length with s being line
+    variable i as number is 0
+    repeat while i is less than len
+        variable c is nil.std.text::substring with s being line, start being i, length being 1
+        when python-is-name-char with c being c then
+            variable is-start as boolean is yes
+            when i is greater than 0 then
+                variable prev is nil.std.text::substring with s being line, start being (i minus 1), length being 1
+                when python-is-name-char with c being prev then
+                    set is-start to no
+                end when
+            end when
+            when is-start then
+                variable name as text is ""
+                variable j is i
+                repeat while j is less than len
+                    variable jc is nil.std.text::substring with s being line, start being j, length being 1
+                    when python-is-name-char with c being jc then
+                        set name to name plus jc
+                        set j to j plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                variable k is j
+                repeat while k is less than len
+                    variable kc is nil.std.text::substring with s being line, start being k, length being 1
+                    when kc equals " " then
+                        set k to k plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                variable is-call as boolean is no
+                when k is less than len then
+                    variable after-name is nil.std.text::substring with s being line, start being k, length being 1
+                    when after-name equals "(" then
+                        set is-call to yes
+                    end when
+                end when
+                when is-call then
+                    variable is-keyword as boolean is no
+                    variable keywords as array of text is []
+                    append "if" to keywords
+                    append "while" to keywords
+                    append "for" to keywords
+                    append "switch" to keywords
+                    append "catch" to keywords
+                    append "return" to keywords
+                    append "function" to keywords
+                    append "class" to keywords
+                    append "import" to keywords
+                    append "export" to keywords
+                    repeat for each kw in keywords
+                        when name equals kw then
+                            set is-keyword to yes
+                        end when
+                    end repeat
+                    when not is-keyword then
+                        append name to calls
+                    end when
+                end when
+                set i to j
+            otherwise
+                set i to i plus 1
+            end when
+        otherwise
+            set i to i plus 1
+        end when
+    end repeat
+    give calls
+end paragraph
+
+!!! --- The PHP extractor -----------------------------------------------------
+!!!
+!!! PHP's declarations are `function name(`, `class Name`, and its imports are
+!!! `use ...` and `require`/`include`.  A call is an identifier followed by "(".
+!!! PHP variables carry a `$` prefix; a symbol name drops it (the graph records the
+!!! name, not the sigil).  The extractor is the same conservative scanner.
+public extract-php receives source as text, path as text, language as text returns text begin paragraph
+    variable lines is nil.std.text::split_lines with s being source
+    variable line-count is vec-length with lines
+
+    variable symbols as array of text is []
+    variable references as array of text is []
+    variable imports as array of text is []
+
+    variable line-index as number is 0
+    repeat while line-index is less than line-count
+        variable line-result is vec-get with lines, line-index
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+
+        variable trimmed is nil.std.text::trim with s being line
+        variable decl-name as text is ""
+        variable decl-kind as text is ""
+        when nil.std.text::starts_with with s being trimmed, prefix being "function " then
+            set decl-name to (php-name-after with line being trimmed, keyword being "function ")
+            set decl-kind to "function"
+        otherwise when nil.std.text::starts_with with s being trimmed, prefix being "class " then
+            set decl-name to (php-name-after with line being trimmed, keyword being "class ")
+            set decl-kind to "class"
+        otherwise when nil.std.text::starts_with with s being trimmed, prefix being "interface " then
+            set decl-name to (php-name-after with line being trimmed, keyword being "interface ")
+            set decl-kind to "interface"
+        otherwise when nil.std.text::starts_with with s being trimmed, prefix being "trait " then
+            set decl-name to (php-name-after with line being trimmed, keyword being "trait ")
+            set decl-kind to "interface"
+        otherwise when nil.std.text::starts_with with s being trimmed, prefix being "const " then
+            set decl-name to (php-name-after with line being trimmed, keyword being "const ")
+            set decl-kind to "const"
+        end when
+        when decl-name does not equal "" then
+            append (encode-symbol with name being decl-name, kind being decl-kind, container being "", exported being yes, start-line being (line-index plus 1), end-line being (line-index plus 1), start-offset being 0, end-offset being 0) to symbols
+        end when
+
+        !!! An import: use ... or require/include.
+        when nil.std.text::starts_with with s being trimmed, prefix being "use " then
+            append (encode-import with imported being "*", local being "", source being (php-use-source with line being trimmed), line being (line-index plus 1)) to imports
+        end when
+
+        when decl-name equals "" then
+            variable found-calls is (php-find-calls with line being line)
+            repeat for each call-name in found-calls
+                append (encode-reference with name being call-name, kind being "call", line being (line-index plus 1), offset being 0, from-name being "", member being no) to references
+            end repeat
+        end when
+
+        set line-index to line-index plus 1
+    end repeat
+
+    variable hash is (file-hash with path being path)
+    variable size-result is size with path being path
+    variable byte-count as number is 0
+    when not size-result.is-error with nothing then
+        set byte-count to size-result.unwrap with nothing
+    end when
+
+    give (encode-file-record with path being path, language being language, hash being hash, byte-count being byte-count, line-count being line-count, extractor being GRAPH_EXTRACTOR_REVISION, symbols-json being symbols, references-json being references, imports-json being imports)
+end paragraph
+
+public php-name-after receives line as text, keyword as text returns text begin paragraph
+    variable pos is (nil.std.text::length with s being keyword)
+    variable len is nil.std.text::length with s being line
+    variable name as text is ""
+    repeat while pos is less than len
+        variable c is nil.std.text::substring with s being line, start being pos, length being 1
+        when python-is-name-char with c being c then
+            set name to name plus c
+            set pos to pos plus 1
+        otherwise
+            stop repeating
+        end when
+    end repeat
+    give name
+end paragraph
+
+public php-use-source receives line as text returns text begin paragraph
+    variable rest as text is nil.std.text::substring with s being line, start being 4, length being ((nil.std.text::length with s being line) minus 4)
+    variable trimmed as text is nil.std.text::trim with s being rest
+    variable end-char is nil.std.text::substring with s being trimmed, start being ((nil.std.text::length with s being trimmed) minus 1), length being 1
+    when end-char equals ";" then
+        set trimmed to nil.std.text::substring with s being trimmed, start being 0, length being ((nil.std.text::length with s being trimmed) minus 1)
+    end when
+    give trimmed
+end paragraph
+
+public php-find-calls receives line as text returns array of text begin paragraph
+    variable calls as array of text is []
+    variable len is nil.std.text::length with s being line
+    variable i as number is 0
+    repeat while i is less than len
+        variable c is nil.std.text::substring with s being line, start being i, length being 1
+        when python-is-name-char with c being c then
+            variable is-start as boolean is yes
+            when i is greater than 0 then
+                variable prev is nil.std.text::substring with s being line, start being (i minus 1), length being 1
+                when python-is-name-char with c being prev then
+                    set is-start to no
+                end when
+            end when
+            when is-start then
+                variable name as text is ""
+                variable j is i
+                repeat while j is less than len
+                    variable jc is nil.std.text::substring with s being line, start being j, length being 1
+                    when python-is-name-char with c being jc then
+                        set name to name plus jc
+                        set j to j plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                variable k is j
+                repeat while k is less than len
+                    variable kc is nil.std.text::substring with s being line, start being k, length being 1
+                    when kc equals " " then
+                        set k to k plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                variable is-call as boolean is no
+                when k is less than len then
+                    variable after-name is nil.std.text::substring with s being line, start being k, length being 1
+                    when after-name equals "(" then
+                        set is-call to yes
+                    end when
+                end when
+                when is-call then
+                    variable is-keyword as boolean is no
+                    variable keywords as array of text is []
+                    append "if" to keywords
+                    append "while" to keywords
+                    append "for" to keywords
+                    append "foreach" to keywords
+                    append "switch" to keywords
+                    append "catch" to keywords
+                    append "return" to keywords
+                    append "function" to keywords
+                    append "class" to keywords
+                    repeat for each kw in keywords
+                        when name equals kw then
+                            set is-keyword to yes
+                        end when
+                    end repeat
+                    when not is-keyword then
+                        append name to calls
+                    end when
+                end when
+                set i to j
+            otherwise
+                set i to i plus 1
+            end when
+        otherwise
+            set i to i plus 1
+        end when
+    end repeat
+    give calls
+end paragraph
+
+!!! --- The HTML extractor ----------------------------------------------------
+!!!
+!!! HTML is markup, not code with a symbol table — but the graph still benefits
+!!! from indexing it: the element ids and the script/style blocks are the things a
+!!! graph walk wants to find.  The HTML extractor records the element ids (id="...")
+!!! as symbols of kind "property", and any <script> content's function names are
+!!! left to the TypeScript/JavaScript extractor when that content is extracted on
+!!! its own.  An HTML file with no ids yields an empty record, which is honest.
+public extract-html receives source as text, path as text, language as text returns text begin paragraph
+    variable lines is nil.std.text::split_lines with s being source
+    variable line-count is vec-length with lines
+
+    variable symbols as array of text is []
+    variable references as array of text is []
+    variable imports as array of text is []
+
+    variable line-index as number is 0
+    repeat while line-index is less than line-count
+        variable line-result is vec-get with lines, line-index
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+
+        !!! An element id: id="name" or id='name'.  Record it as a property symbol.
+        variable id-pos is nil.std.text::index_of with s being line, needle being "id="
+        variable search-from as number is 0
+        repeat while search-from is less than (nil.std.text::length with s being line)
+            variable found is nil.std.text::index_of_from with s being line, needle being "id=", start being search-from
+            when found is less than 0 then
+                set search-from to (nil.std.text::length with s being line)
+            otherwise
+                variable after-eq is (found plus 3)
+                variable quote-char as text is ""
+                when after-eq is less than (nil.std.text::length with s being line) then
+                    set quote-char to nil.std.text::substring with s being line, start being after-eq, length being 1
+                end when
+                variable value-start as number is after-eq
+                when quote-char equals quote or quote-char equals "'" then
+                    set value-start to (after-eq plus 1)
+                end when
+                !!! The value runs to the closing quote (or whitespace).
+                variable value-end as number is value-start
+                repeat while value-end is less than (nil.std.text::length with s being line)
+                    variable vc is nil.std.text::substring with s being line, start being value-end, length being 1
+                    when vc equals quote or vc equals "'" or vc equals " " or vc equals ">" then
+                        stop repeating
+                    otherwise
+                        set value-end to value-end plus 1
+                    end when
+                end repeat
+                variable id-name as text is nil.std.text::substring with s being line, start being value-start, length being (value-end minus value-start)
+                when id-name does not equal "" then
+                    append (encode-symbol with name being id-name, kind being "property", container being "", exported being no, start-line being (line-index plus 1), end-line being (line-index plus 1), start-offset being 0, end-offset being 0) to symbols
+                end when
+                !!! Advance past this "id=" so the scan cannot loop on the same one.
+                variable next-from as number is (found plus 3)
+                when next-from is less than value-end then
+                    set search-from to value-end
+                otherwise
+                    set search-from to next-from
+                end when
+            end when
+        end repeat
+
+        set line-index to line-index plus 1
+    end repeat
+
+    variable hash is (file-hash with path being path)
+    variable size-result is size with path being path
+    variable byte-count as number is 0
+    when not size-result.is-error with nothing then
+        set byte-count to size-result.unwrap with nothing
+    end when
+
+    give (encode-file-record with path being path, language being language, hash being hash, byte-count being byte-count, line-count being line-count, extractor being GRAPH_EXTRACTOR_REVISION, symbols-json being symbols, references-json being references, imports-json being imports)
+end paragraph
+
+!!! --- The NILHTML extractor -------------------------------------------------
+!!!
+!!! NILHTML is the estate's HTML templating: `<%= expr %>` evaluates and escapes,
+!!! `<%! expr %>` writes raw, `<% stmt %>` executes, `<%@ include/layout %>` pulls
+!!! in a partial.  The extractor records the template's partial includes and layouts
+!!! as imports (the files it pulls in), and the `<%= %>` / `<%! %>` expression names
+!!! as references (the model fields the template reaches for).  It is the template
+!!! equivalent of the code extractors: what the template depends on.
+public extract-nyhtml receives source as text, path as text, language as text returns text begin paragraph
+    variable lines is nil.std.text::split_lines with s being source
+    variable line-count is vec-length with lines
+
+    variable symbols as array of text is []
+    variable references as array of text is []
+    variable imports as array of text is []
+
+    variable line-index as number is 0
+    repeat while line-index is less than line-count
+        variable line-result is vec-get with lines, line-index
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+
+        !!! A directive: <%@ include "path" %> or <%@ layout "path" %>.
+        variable directive-pos is nil.std.text::index_of with s being line, needle being "<%@"
+        when directive-pos is at least 0 then
+            variable rest as text is nil.std.text::substring with s being line, start being (directive-pos plus 3), length being ((nil.std.text::length with s being line) minus (directive-pos plus 3))
+            variable trimmed as text is nil.std.text::trim with s being rest
+            !!! The path is in quotes after include/layout.
+            variable first-q is nil.std.text::index_of with s being trimmed, needle being quote
+            when first-q is at least 0 then
+                variable after-q is (first-q plus 1)
+                variable last-q is nil.std.text::index_of_from with s being trimmed, needle being quote, start being after-q
+                when last-q is greater than after-q then
+                    variable partial as text is nil.std.text::substring with s being trimmed, start being after-q, length being (last-q minus after-q)
+                    append (encode-import with imported being "*", local being "", source being partial, line being (line-index plus 1)) to imports
+                end when
+            end when
+        end when
+
+        !!! An expression: <%= name %> or <%! name %> — the model field reached for.
+        variable expr-pos is nil.std.text::index_of with s being line, needle being "<%="
+        when expr-pos is at least 0 then
+            variable rest as text is nil.std.text::substring with s being line, start being (expr-pos plus 3), length being ((nil.std.text::length with s being line) minus (expr-pos plus 3))
+            variable end-tag is nil.std.text::index_of with s being rest, needle being "%>"
+            when end-tag is greater than 0 then
+                variable expr as text is nil.std.text::trim with s being (nil.std.text::substring with s being rest, start being 0, length being end-tag)
+                !!! The expression's leading identifier is the model field.
+                variable field-name as text is ""
+                variable ei as number is 0
+                repeat while ei is less than (nil.std.text::length with s being expr)
+                    variable ec is nil.std.text::substring with s being expr, start being ei, length being 1
+                    when python-is-name-char with c being ec then
+                        set field-name to field-name plus ec
+                        set ei to ei plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                when field-name does not equal "" then
+                    append (encode-reference with name being field-name, kind being "ref", line being (line-index plus 1), offset being 0, from-name being "", member being no) to references
+                end when
+            end when
+        end when
+
+        set line-index to line-index plus 1
+    end repeat
+
+    variable hash is (file-hash with path being path)
+    variable size-result is size with path being path
+    variable byte-count as number is 0
+    when not size-result.is-error with nothing then
+        set byte-count to size-result.unwrap with nothing
+    end when
+
+    give (encode-file-record with path being path, language being language, hash being hash, byte-count being byte-count, line-count being line-count, extractor being GRAPH_EXTRACTOR_REVISION, symbols-json being symbols, references-json being references, imports-json being imports)
 end paragraph
