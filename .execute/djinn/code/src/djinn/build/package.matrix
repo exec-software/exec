@@ -1,0 +1,309 @@
+!!! djinn.build — the project build and management surface.
+!!!
+!!! The CI dashboard's workhorse begins here: djinn builds, checks, tests, runs
+!!! and cleans a managed project, driving the NIL toolchain (nilbuild,
+!!! nilcompiler) directly through process execution — no shell wrapper, no hand
+!!! -off to a script that acquires a second implementation of everything.  Setup
+!!! hands off to Djinn, and from here Djinn owns the project.
+!!!
+!!! The toolchain is driven through nil.std.system.process: the compiler and the
+!!! project driver are run as bounded child processes (no shell, capped output,
+!!! a timeout so a hung build cannot hang the pipeline), and their exit code and
+!!! output are reported.  A build that fails is reported, not hidden — the
+!!! failure rule the hoard insists on: name the missing step and exit non-zero,
+!!! never print "ready" and then point at a tool that does not exist.
+!!!
+!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+
+book djinn.build
+
+read everything from nil.std.system
+read everything from nil.std.system.process
+read everything from nil.std.security
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.io
+read everything from djinn.paths
+
+!!! The default build timeout: ten minutes.  A build that has not finished in ten
+!!! minutes has hung or is pathological; the pipeline should not wait forever.
+constant BUILD_TIMEOUT_MS as number is 600000
+
+!!! --- Locating the toolchain ------------------------------------------------
+!!!
+!!! The SDK is found by the same capable-SDK rule djinn's own build uses: a
+!!! directory that merely exists is not an SDK.  The candidates are the NIL_SDK
+!!! environment override, the project's runtime nil-sdk, and the framework tree.
+!!! Each candidate is resolved to a nilbuild and a nilcompiler, and the first one
+!!! that has both wins.
+
+!!! The nilbuild executable under an SDK root, or empty text when the root does not
+!!! carry one.  nilbuild drives build/test/check/run; it invokes the compiler and
+!!! interpreter itself, so resolving nilbuild is enough to drive the pipeline.
+public sdk-is-complete receives sdk-root as text returns boolean begin paragraph
+    !!! A directory that merely exists is not an SDK: it needs a nilbuild and a
+    !!! nilstd.  The capable-SDK rule djinn's own build applies.
+    variable has-build as boolean is no
+    variable flat-build as text is combine with part1 being sdk-root, part2 being "nilbuild"
+    when exists with path being flat-build then
+        set has-build to yes
+    end when
+    variable tree-build as text is combine with part1 being sdk-root, part2 being "build/bin/nilbuild"
+    when exists with path being tree-build then
+        set has-build to yes
+    end when
+    when not has-build then
+        give no
+    end when
+    variable flat-std as text is combine with part1 being sdk-root, part2 being "nilstd"
+    when directory-exists with path being flat-std then
+        give yes
+    end when
+    variable tree-std as text is combine with part1 being sdk-root, part2 being "nilstd/src"
+    when directory-exists with path being tree-std then
+        give yes
+    end when
+    give no
+end paragraph
+
+public nilbuild-in receives sdk-root as text returns text begin paragraph
+    variable flat-build as text is combine with part1 being sdk-root, part2 being "nilbuild"
+    when exists with path being flat-build then
+        give flat-build
+    end when
+    variable tree-build as text is combine with part1 being sdk-root, part2 being "build/bin/nilbuild"
+    when exists with path being tree-build then
+        give tree-build
+    end when
+    give ""
+end paragraph
+
+!!! The first complete SDK root, or empty text.  The candidates, in order: the
+!!! NIL_SDK override, the project's runtime nil-sdk, the framework tree.
+public find-sdk-root receives root as text returns text begin paragraph
+    variable sdk-env is get-environment-variable with name being "NIL_SDK"
+    consider sdk-env
+        when Option.Some holding sdk-root then begin block
+            when sdk-is-complete with sdk-root being sdk-root then
+                give sdk-root
+            end when
+        end block
+        otherwise begin block
+            variable unused is 0
+        end block
+    end consider
+    variable runtime-sdk as text is combine with part1 being (area-path with root being root, area being "djinn-runtime"), part2 being "nil-sdk"
+    when sdk-is-complete with sdk-root being runtime-sdk then
+        give runtime-sdk
+    end when
+    variable framework as text is "/home/nathan/Desktop/exec-nil-framework"
+    when sdk-is-complete with sdk-root being framework then
+        give framework
+    end when
+    give ""
+end paragraph
+
+!!! --- Locating the project manifest -----------------------------------------
+!!!
+!!! The buildable project carries a nil.project.nildata manifest.  It lives where
+!!! the project's source lives: at the project root, or in the code area
+!!! (.execute/djinn/code for the tool itself, .execute/code for a managed
+!!! project's source).  The first one that exists wins.
+public find-manifest-dir receives root as text returns text begin paragraph
+    variable candidates as array of text is []
+    append root to candidates
+    append (combine with part1 being root, part2 being ".execute/djinn/code") to candidates
+    append (combine with part1 being root, part2 being ".execute/code") to candidates
+    append (combine with part1 being root, part2 being "code") to candidates
+    repeat for each candidate in candidates
+        variable manifest as text is combine with part1 being candidate, part2 being "nil.project.nildata"
+        when exists with path being manifest then
+            give candidate
+        end when
+    end repeat
+    give ""
+end paragraph
+
+!!! --- Running the toolchain -------------------------------------------------
+!!!
+!!! Run a toolchain command (nilbuild build, nilbuild test, ...) as a bounded
+!!! child process and report what happened.  The output is the child's combined
+!!! stdout and stderr; the exit code is nilbuild's.  A child that cannot be
+!!! started or that overruns the timeout is an error, named plainly.
+public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as text, args as array of text returns number begin paragraph
+    !!! The full argument list: the subcommand and flags the caller passed, then
+    !!! --project (the manifest) and --sdk (the SDK root) so nilbuild finds both
+    !!! the project and its standard library.  Run as a bounded child.
+    variable full-args as array of text is []
+    repeat for each arg in args
+        append arg to full-args
+    end repeat
+    append "--project" to full-args
+    append (combine with part1 being project-dir, part2 being "nil.project.nildata") to full-args
+    append "--sdk" to full-args
+    append sdk-root to full-args
+    variable result is nil.std.system.process::run with nilbuild, full-args, BUILD_TIMEOUT_MS
+    when result.is-error with nothing then
+        say ("djinn: " plus result.unwrap_error with nothing)
+        give 1
+    end when
+    variable outcome is result.unwrap with nothing
+    !!! Report the child's output so the pipeline (and CI) sees what happened.
+    when outcome.stdout does not equal "" then
+        say outcome.stdout
+    end when
+    when outcome.stderr does not equal "" then
+        say outcome.stderr
+    end when
+    give outcome.exit_code
+end paragraph
+
+!!! --- The build command -----------------------------------------------------
+!!!
+!!! `djinn build` builds the project in the current directory (or --project <dir>)
+!!! with nilbuild, driving the toolchain directly.  The manifest is the project's
+!!! nil.project.nildata; nilbuild reads it and builds.
+public build-run returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn build: no project root found (no .execute/ above the cwd)"
+        give 1
+    end when
+    variable sdk-root is (find-sdk-root with root being root)
+    when sdk-root equals "" then
+        say "djinn build: no complete NIL SDK found (need nilbuild and nilstd)."
+        say "            Set NIL_SDK, or run scripts/install-runtime.sh."
+        give 1
+    end when
+    variable nilbuild is (nilbuild-in with sdk-root being sdk-root)
+    when nilbuild equals "" then
+        say "djinn build: could not resolve nilbuild under " plus sdk-root
+        give 1
+    end when
+    variable manifest-dir is (find-manifest-dir with root being root)
+    when manifest-dir equals "" then
+        say "djinn build: no nil.project.nildata found (is this a NIL project?)"
+        give 1
+    end when
+    say ("djinn build: building with " plus nilbuild)
+    variable args as array of text is []
+    append "build" to args
+    give (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being manifest-dir, args being args)
+end paragraph
+
+!!! --- The test, check, run and clean commands -------------------------------
+!!!
+!!! The same shape as build: find the toolchain, drive nilbuild with the
+!!! subcommand, report the outcome.  check is the CI gate (analysis and the
+!!! conformance rules); test runs the project's tests; run builds and runs the
+!!! entry point; clean removes the build output.
+public test-run returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn test: no project root found"
+        give 1
+    end when
+    variable sdk-root is (find-sdk-root with root being root)
+    when sdk-root equals "" then
+        say "djinn test: no complete NIL SDK found"
+        give 1
+    end when
+    variable nilbuild is (nilbuild-in with sdk-root being sdk-root)
+    when nilbuild equals "" then
+        say "djinn test: could not resolve nilbuild under " plus sdk-root
+        give 1
+    end when
+    variable args as array of text is []
+    append "test" to args
+    give (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being root, args being args)
+end paragraph
+
+public check-run returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn check: no project root found"
+        give 1
+    end when
+    variable sdk-root is (find-sdk-root with root being root)
+    when sdk-root equals "" then
+        say "djinn check: no complete NIL SDK found"
+        give 1
+    end when
+    variable nilbuild is (nilbuild-in with sdk-root being sdk-root)
+    when nilbuild equals "" then
+        say "djinn check: could not resolve nilbuild under " plus sdk-root
+        give 1
+    end when
+    variable args as array of text is []
+    append "check" to args
+    give (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being root, args being args)
+end paragraph
+
+public run-app-run returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn run: no project root found"
+        give 1
+    end when
+    variable sdk-root is (find-sdk-root with root being root)
+    when sdk-root equals "" then
+        say "djinn run: no complete NIL SDK found"
+        give 1
+    end when
+    variable nilbuild is (nilbuild-in with sdk-root being sdk-root)
+    when nilbuild equals "" then
+        say "djinn run: could not resolve nilbuild under " plus sdk-root
+        give 1
+    end when
+    variable args as array of text is []
+    append "run" to args
+    give (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being root, args being args)
+end paragraph
+
+public clean-run returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn clean: no project root found"
+        give 1
+    end when
+    !!! The build output lives in the project's build directory (the manifest's
+    !!! outputDirectory, conventionally "build" under the code area).  Remove it.
+    variable build-dir as text is combine with part1 being root, part2 being ".execute/djinn/code/build"
+    when directory-exists with path being build-dir then
+        variable removed is nil.std.io::delete with path being build-dir
+        when removed.is-error with nothing then
+            say ("djinn clean: could not remove " plus build-dir)
+            give 1
+        end when
+        say ("djinn clean: removed " plus build-dir)
+        give 0
+    end when
+    say "djinn clean: nothing to clean (no build directory)"
+    give 0
+end paragraph
+
+!!! --- The build command dispatcher ------------------------------------------
+public build-command-run returns number begin paragraph
+    variable sub as text is ""
+    when (arg_count with nothing) is greater than 1 then
+        set sub to arg with index being 1
+    end when
+    when sub equals "build" or sub equals "" then
+        give (build-run with nothing)
+    end when
+    when sub equals "test" then
+        give (test-run with nothing)
+    end when
+    when sub equals "check" then
+        give (check-run with nothing)
+    end when
+    when sub equals "run" then
+        give (run-app-run with nothing)
+    end when
+    when sub equals "clean" then
+        give (clean-run with nothing)
+    end when
+    say "usage: djinn build [build|test|check|run|clean]"
+    give 1
+end paragraph

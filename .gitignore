@@ -77,6 +77,8 @@ logs/*
 build/
 dist/
 target/
+# ...but the djinn build MODULE's source is code, not output: track it.
+!.execute/djinn/code/src/djinn/build/
 .nilbuild/
 *.o
 *.a
