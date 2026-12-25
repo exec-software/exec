@@ -52,17 +52,20 @@ For languages we did not design, the standard is a **named base plus our
 deltas**, never a from-scratch invention. We use a modified K&R for C, and the
 same shape of document covers the rest:
 
-| Language | Base | Document |
-| --- | --- | --- |
-| C | K&R, modified | `languages/c.md` |
-| C++ | K&R, modified | `languages/cpp.md` |
-| Rust | `rustfmt` default, modified | `languages/rust.md` |
-| C# | Microsoft, modified | `languages/csharp.md` |
-| Python | PEP 8, modified | `languages/python.md` |
-| TypeScript | — | `languages/typescript.md` |
-| Shell | POSIX + ShellCheck | `languages/shell.md` |
-| nildata | NIL-0017 | `languages/nildata.md` |
-| nilmarkup | NIL-0037 | `languages/nilmarkup.md` |
+| Language | Base | Document | Profile |
+| --- | --- | --- | --- |
+| C | K&R, modified | `languages/c.md` | `profiles/c.nildata` |
+| C++ | K&R, modified | `languages/cpp.md` | `profiles/cpp.nildata` |
+| Rust | `rustfmt` default, modified | `languages/rust.md` | `profiles/rust.nildata` |
+| C# | Microsoft, modified | `languages/csharp.md` | `profiles/csharp.nildata` |
+| Python | PEP 8, modified | `languages/python.md` | `profiles/python.nildata` |
+| TypeScript / JavaScript | TypeScript style guide, modified | `languages/typescript.md` | `profiles/typescript.nildata` |
+| PHP | PSR-12, modified | `languages/php.md` | `profiles/php.nildata` |
+| HTML | HTML5 / W3C, modified | `languages/html.md` | `profiles/html.nildata` |
+| NILHTML | estate templating (NIL-0037) | `languages/nyhtml.md` | `profiles/nyhtml.nildata` |
+| Shell | POSIX + ShellCheck | `languages/shell.md` | `profiles/shell.nildata` |
+| nildata | NIL-0017 | `languages/nildata.md` | `profiles/nildata.nildata` |
+| nilmarkup | NIL-0037 | `languages/nilmarkup.md` | `profiles/nilmarkup.nildata` |
 
 Stating the base matters: it means a reader already knows 95% of the standard,
 and our document is only the part that is ours.
