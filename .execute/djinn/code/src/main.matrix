@@ -21,6 +21,7 @@ read djinn.graph
 read djinn.doc.site
 read djinn.build
 read djinn.refactor
+read djinn.log
 
 main returns number begin paragraph
     variable command as text is ""
@@ -34,6 +35,18 @@ main returns number begin paragraph
     when (arg_count with nothing) is greater than 0 then
         when (arg with index being 0) equals "--json" then
             set as_json to yes
+        end when
+    end when
+
+    !!! --verbose and --debug turn on the log levels.  --verbose sets DJINN_LOG=debug
+    !!! (everything); --debug is the same plus it is the flag a person reaches for
+    !!! when following a run.  The log module reads DJINN_LOG, so setting the
+    !!! environment variable here is how the flags reach it.
+    when (arg_count with nothing) is greater than 0 then
+        variable first-arg as text is arg with index being 0
+        when first-arg equals "--verbose" or first-arg equals "--debug" then
+            variable set-result is set-environment-variable with name being "DJINN_LOG", `value` being "debug"
+            variable unused-set is 0
         end when
     end when
 
@@ -129,6 +142,27 @@ main returns number begin paragraph
             evaluate cli-unknown with name being command
             set result to 1
     end switch
+
+    !!! Logging and auditing, at the dispatch level so every command is covered
+    !!! uniformly.  Every command is logged at info (the trace of what ran); the
+    !!! significant ones — the ones that change the project or its state — are also
+    !!! audited as execute.audit.v1 records, the durable statement that something
+    !!! happened.  The log level is controlled by DJINN_LOG / --verbose / --debug;
+    !!! an audit is never suppressed.
+    variable project-root as text is (find-project-root with nothing)
+    when project-root does not equal "" then
+        evaluate log-info with root being project-root, message being ("command " plus command plus " exited " plus (formatted "{result}"))
+        !!! The significant commands: those that build, test, format, refactor,
+        !!! inspect, seal, or manage the vault or warehouse — they change or verify
+        !!! the project, so they are audited.
+        variable is-significant as boolean is no
+        when command equals "build" or command equals "test" or command equals "check" or command equals "format" or command equals "refactor" or command equals "inspect" or command equals "seal" or command equals "vault" or command equals "warehouse" then
+            set is-significant to yes
+        end when
+        when is-significant then
+            evaluate audit-event with root being project-root, event being command, project being "execute"
+        end when
+    end when
 
     give result
 end paragraph

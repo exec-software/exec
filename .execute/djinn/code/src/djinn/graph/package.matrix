@@ -1001,8 +1001,12 @@ public is-source-path receives path as text returns boolean begin paragraph
     when nil.std.text::ends_with with s being name, suffix being ".d.ts" then
         give no
     end when
-    !!! The languages djinn extracts.  Python first; more land with their extractors.
+    !!! The languages djinn extracts.  Python and Rust; more land with their
+    !!! extractors.
     when nil.std.text::ends_with with s being name, suffix being ".py" then
+        give yes
+    end when
+    when nil.std.text::ends_with with s being name, suffix being ".rs" then
         give yes
     end when
     give no
@@ -1036,6 +1040,14 @@ public extract-file-record receives path as text returns text begin paragraph
             give ""
         end when
         give (extract-python with source being reading.unwrap with nothing, path being path, language being "python")
+    end when
+    when language equals "rs" then
+        !!! The Rust extractor: read the file and scan it.
+        variable reading is read-text with path being path
+        when reading.is-error with nothing then
+            give ""
+        end when
+        give (extract-rust with source being reading.unwrap with nothing, path being path, language being "rust")
     end when
     give ""
 end paragraph
@@ -1493,3 +1505,214 @@ public python-find-calls receives line as text,
 end paragraph
 
 
+
+!!! --- The Rust extractor ----------------------------------------------------
+!!!
+!!! The Rust extractor, in the same line-oriented scanner shape as the Python
+!!! one.  Rust's declarations are `fn name(`, `struct Name`, `enum Name`,
+!!! `impl ...`, `trait Name`, `const NAME`, `static NAME`, and its imports are
+!!! `use ...` and `mod ...`.  A call is an identifier followed by "(".  The
+!!! extractor is conservative: a name it is not sure about it does not record, and
+!!! nothing is invented.
+public extract-rust receives source as text, path as text, language as text returns text begin paragraph
+    !!! split_lines returns a vec<text> directly on the Matrix surface.
+    variable lines is nil.std.text::split_lines with s being source
+    variable line-count is vec-length with lines
+
+    variable symbols as array of text is []
+    variable references as array of text is []
+    variable imports as array of text is []
+
+    variable line-index as number is 0
+    repeat while line-index is less than line-count
+        variable line-result is vec-get with lines, line-index
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+
+        variable trimmed is nil.std.text::trim with s being line
+
+        !!! A "pub " prefix does not change what is declared: strip it before the
+        !!! declaration check, so `pub struct Entry` is seen as `struct Entry`.
+        variable decl-line as text is trimmed
+        when nil.std.text::starts_with with s being trimmed, prefix being "pub " then
+            set decl-line to nil.std.text::trim_start with s being (nil.std.text::substring with s being trimmed, start being 4, length being ((nil.std.text::length with s being trimmed) minus 4))
+        end when
+
+        !!! A declaration: fn, struct, enum, trait, const, static.  The name
+        !!! follows the keyword.
+        variable decl-name as text is ""
+        variable decl-kind as text is ""
+        when rust-declares with line being decl-line, keyword being "fn " then
+            set decl-name to (rust-name-after with line being decl-line, keyword being "fn ")
+            set decl-kind to "function"
+        otherwise when rust-declares with line being decl-line, keyword being "struct " then
+            set decl-name to (rust-name-after with line being decl-line, keyword being "struct ")
+            set decl-kind to "class"
+        otherwise when rust-declares with line being decl-line, keyword being "enum " then
+            set decl-name to (rust-name-after with line being decl-line, keyword being "enum ")
+            set decl-kind to "enum"
+        otherwise when rust-declares with line being decl-line, keyword being "trait " then
+            set decl-name to (rust-name-after with line being decl-line, keyword being "trait ")
+            set decl-kind to "interface"
+        otherwise when rust-declares with line being decl-line, keyword being "const " then
+            set decl-name to (rust-name-after with line being decl-line, keyword being "const ")
+            set decl-kind to "const"
+        otherwise when rust-declares with line being decl-line, keyword being "static " then
+            set decl-name to (rust-name-after with line being decl-line, keyword being "static ")
+            set decl-kind to "variable"
+        end when
+        when decl-name does not equal "" then
+            append (encode-symbol with name being decl-name, kind being decl-kind, container being "", exported being yes, start-line being (line-index plus 1), end-line being (line-index plus 1), start-offset being 0, end-offset being 0) to symbols
+        end when
+
+        !!! An import: use ... or mod ...
+        when rust-declares with line being trimmed, keyword being "use " then
+            append (encode-import with imported being "*", local being "", source being (rust-use-source with line being trimmed), line being (line-index plus 1)) to imports
+        otherwise when rust-declares with line being trimmed, keyword being "mod " then
+            append (encode-import with imported being "*", local being "", source being (rust-name-after with line being trimmed, keyword being "mod "), line being (line-index plus 1)) to imports
+        end when
+
+        !!! Calls: an identifier followed by "(" (and not a declaration keyword).
+        when decl-name equals "" then
+            variable found-calls is (rust-find-calls with line being line)
+            repeat for each call-name in found-calls
+                append (encode-reference with name being call-name, kind being "call", line being (line-index plus 1), offset being 0, from-name being "", member being no) to references
+            end repeat
+        end when
+
+        set line-index to line-index plus 1
+    end repeat
+
+    variable hash is (file-hash with path being path)
+    variable size-result is size with path being path
+    variable byte-count as number is 0
+    when not size-result.is-error with nothing then
+        set byte-count to size-result.unwrap with nothing
+    end when
+
+    give (encode-file-record with path being path, language being language, hash being hash, byte-count being byte-count, line-count being line-count, extractor being GRAPH_EXTRACTOR_REVISION, symbols-json being symbols, references-json being references, imports-json being imports)
+end paragraph
+
+!!! Whether a trimmed Rust line declares with the given keyword (starts with it).
+public rust-declares receives line as text, keyword as text returns boolean begin paragraph
+    give nil.std.text::starts_with with s being line, prefix being keyword
+end paragraph
+
+!!! The identifier after a keyword at the start of a line, up to a non-name
+!!! character.  Empty when the line does not declare one.
+public rust-name-after receives line as text, keyword as text returns text begin paragraph
+    variable pos is (nil.std.text::length with s being keyword)
+    variable len is nil.std.text::length with s being line
+    variable name as text is ""
+    repeat while pos is less than len
+        variable c is nil.std.text::substring with s being line, start being pos, length being 1
+        when python-is-name-char with c being c then
+            set name to name plus c
+            set pos to pos plus 1
+        otherwise
+            stop repeating
+        end when
+    end repeat
+    give name
+end paragraph
+
+!!! The module path a `use` line imports (the text after "use ", trimmed of the
+!!! trailing semicolon and any brace group).
+public rust-use-source receives line as text returns text begin paragraph
+    variable rest as text is nil.std.text::substring with s being line, start being 4, length being ((nil.std.text::length with s being line) minus 4)
+    !!! Trim a trailing semicolon.
+    variable trimmed as text is nil.std.text::trim with s being rest
+    variable end-char is nil.std.text::substring with s being trimmed, start being ((nil.std.text::length with s being trimmed) minus 1), length being 1
+    when end-char equals ";" then
+        set trimmed to nil.std.text::substring with s being trimmed, start being 0, length being ((nil.std.text::length with s being trimmed) minus 1)
+    end when
+    !!! A brace group (use foo::{a, b}) — take the part before the brace.
+    variable brace is nil.std.text::index_of with s being trimmed, needle being "{"
+    when brace is at least 0 then
+        set trimmed to nil.std.text::trim with s being (nil.std.text::substring with s being trimmed, start being 0, length being brace)
+    end when
+    give trimmed
+end paragraph
+
+!!! The calls on a line: identifiers followed by "(" (ignoring spaces), skipping
+!!! Rust keywords that precede a call-like token.
+public rust-find-calls receives line as text returns array of text begin paragraph
+    variable calls as array of text is []
+    variable len is nil.std.text::length with s being line
+    variable i as number is 0
+    repeat while i is less than len
+        variable c is nil.std.text::substring with s being line, start being i, length being 1
+        when python-is-name-char with c being c then
+            variable is-start as boolean is yes
+            when i is greater than 0 then
+                variable prev is nil.std.text::substring with s being line, start being (i minus 1), length being 1
+                when python-is-name-char with c being prev then
+                    set is-start to no
+                end when
+            end when
+            when is-start then
+                variable name as text is ""
+                variable j is i
+                repeat while j is less than len
+                    variable jc is nil.std.text::substring with s being line, start being j, length being 1
+                    when python-is-name-char with c being jc then
+                        set name to name plus jc
+                        set j to j plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                variable k is j
+                repeat while k is less than len
+                    variable kc is nil.std.text::substring with s being line, start being k, length being 1
+                    when kc equals " " then
+                        set k to k plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                variable is-call as boolean is no
+                when k is less than len then
+                    variable after-name is nil.std.text::substring with s being line, start being k, length being 1
+                    when after-name equals "(" then
+                        set is-call to yes
+                    end when
+                end when
+                when is-call then
+                    !!! Skip Rust keywords that are not calls.
+                    variable is-keyword as boolean is no
+                    variable keywords as array of text is []
+                    append "if" to keywords
+                    append "while" to keywords
+                    append "for" to keywords
+                    append "match" to keywords
+                    append "return" to keywords
+                    append "fn" to keywords
+                    append "let" to keywords
+                    append "mut" to keywords
+                    repeat for each kw in keywords
+                        when name equals kw then
+                            set is-keyword to yes
+                        end when
+                    end repeat
+                    when not is-keyword then
+                        append name to calls
+                    end when
+                end when
+                set i to j
+            otherwise
+                set i to i plus 1
+            end when
+        otherwise
+            set i to i plus 1
+        end when
+    end repeat
+    give calls
+end paragraph
