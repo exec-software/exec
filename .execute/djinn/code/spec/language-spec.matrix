@@ -1,0 +1,327 @@
+!!! =============================================================================
+!!! Matrix language specification — every feature of the Matrix language.
+!!! =============================================================================
+!!!
+!!! A complete survey of Matrix: the prose declaration shape, every type, every
+!!! control-flow construct, records and choices, classes and contracts, faults,
+!!! books, annotations and tests, tuples, queries and markup — written as one
+!!! program.  It is a specification and a test fixture for the language profiles,
+!!! the formatter, the refactoring tools and the CI standards.  It is meant to be
+!!! read, modified and extended; it does not have to compile as a whole.
+!!!
+!!! Organised by feature area, each marked so a reader (or a tool) can find what
+!!! it covers.  Copyright MMVIII - MMXXVI Execute Software.
+!!! =============================================================================
+
+book spec.language
+
+!!! --- 1. Books, reading, visibility -----------------------------------------
+!!!
+!!! A book is a named module.  `read` brings another book in (whole, named
+!!! paragraphs, or aliased); `public` exports, no modifier is private to the book.
+read everything from nil.std.system
+read everything from nil.std.core
+read everything from nil.std.text
+read everything from nil.std.collections
+read everything from nil.std.io
+
+!!! A book global: public is exported, a bare value is private to this book.
+public variable audit-level as number is 1
+value internal-seed as number is 40
+
+!!! --- 2. The universal declaration shape ------------------------------------
+!!!
+!!! `value`/`variable`/`constant` declare; `set ... to` mutates.  A paragraph is
+!!! `name receives ... returns ... begin paragraph ... end paragraph`.
+
+constant MAX_BATCH as number is 100
+
+public advance receives reference count as number returns number begin paragraph
+    set count to count plus 1
+    give count
+end paragraph
+
+private helper returns number begin paragraph
+    give internal-seed
+end paragraph
+
+!!! --- 3. Types ---------------------------------------------------------------
+!!!
+!!! Tier one: text, number, floating, boolean, nothing.
+!!! Tier two (machine, via `override`): override integer, override long,
+!!! override byte, override double.  Compound: array of, reference to, Envelope of.
+
+fn types-demo returns number begin paragraph
+    variable a as text is "text"
+    variable b as number is 42
+    variable c as floating is 3.14159
+    variable d as boolean is true
+    variable e as override integer is 7
+    variable f as override long is 9_000_000_000
+    variable g as override byte is 255
+    variable h as override double is 2.5
+    variable i as array of number is []
+    append 1 to i
+    variable widened as override long is b becomes override long
+    give b
+end paragraph
+
+!!! --- 4. Bindings and statements --------------------------------------------
+
+fn bindings-demo returns number begin paragraph
+    value limit as number is 10              !!! immutable
+    variable total as number is 0            !!! mutable
+    set total to total plus limit            !!! assignment
+    set total to total plus (helper with nothing)
+    give total
+end paragraph
+
+!!! --- 5. Records and choices ------------------------------------------------
+!!!
+!!! A record initialises every field exactly once (no defaults).  A choice is a
+!!! tagged union.
+
+point begin record
+    field x as override long
+    field y as override long
+end record
+
+envelope of type T begin record
+    field item as T
+end record
+
+coordinate means override long               !!! type alias
+
+job-state begin choice
+    when Queued   holding number
+    when Complete holding number
+    when Shutdown
+end choice
+
+read-fault begin record
+    field reason as text
+end record
+
+fn records-demo returns number begin paragraph
+    value corner is build point with x being 3, y being 4
+    value boxed is build envelope of number with item being 42
+    value state is job-state.Queued holding 41
+    value done is job-state.Shutdown
+    variable origin as coordinate is corner.x
+    give corner.x
+end paragraph
+
+!!! --- 6. Control flow: when / otherwise, repeat loops, consider, switch -----
+
+fn control-flow-demo receives count as number returns number begin paragraph
+    variable result as number is 0
+
+    !!! when / otherwise when / otherwise
+    when count is greater than 0 then
+        set result to result plus 1
+    otherwise when count is less than 0 then
+        set result to result plus 2
+    otherwise
+        set result to result plus 3
+    end when
+
+    !!! repeat while / for / for each / forever, with stop/continue repeating
+    variable index as number is 0
+    repeat while index is less than count
+        set index to index plus 1
+    end repeat
+
+    repeat for step from 0 to 5
+        set result to result plus step
+    end repeat
+
+    variable items as array of number is []
+    append 10 to items
+    append 20 to items
+    repeat for each item in items
+        set result to result plus item
+    end repeat
+
+    !!! consider (pattern matching) with guards (provided) and arm blocks
+    consider job-state.Queued holding 41
+        when job-state.Queued holding ticket then
+            set result to result plus ticket
+        when job-state.Failed holding code provided code is at least 500 then
+            set result to result plus 0
+        otherwise
+            set result to result plus 0
+    end consider
+
+    !!! switch (literal cases, fallthrough, stop switching)
+    switch count
+        case 1 then
+            set result to result plus 1
+            stop switching
+        case 2 then
+            set result to result plus 2
+        otherwise
+            set result to result plus 0
+    end switch
+
+    give result
+end paragraph
+
+!!! --- 7. Value-position branches (when/consider as expressions) ------------
+
+fn value-branches-demo receives count as number returns number begin paragraph
+    value sign as number is when count is greater than 0 give 1 otherwise give minus 1 end when
+    value label as text is consider job-state.Queued holding 1
+        when job-state.Queued holding ticket give "queued"
+        otherwise give "other"
+    end consider
+    give sign
+end paragraph
+
+!!! --- 8. Classes, contracts, implementations, extensions -------------------
+!!!
+!!! `my` is the receiver.  Modifiers: public, abstract, virtual, replaces (the
+!!! override marker).  Contracts are signature-only; implementations provide them;
+!!! extensions add paragraphs to an existing type.
+
+abstract reader begin class
+    field level as number
+    public abstract read-level returns number
+    public relay returns number begin paragraph
+        give (my read-level with nothing) plus 1
+    end paragraph
+end class
+
+constant-reader inherits reader begin class
+    public replaces read-level returns number begin paragraph
+        give my level
+    end paragraph
+end class
+
+reading begin contract
+    current returns number
+    replace receives amount as number on mutable receiver returns nothing
+end contract
+
+meter provides reading begin implementation
+    value value-held as number is 0
+    public current returns number begin paragraph
+        give my value-held
+    end paragraph
+    public replace receives amount as number on mutable receiver returns nothing begin paragraph
+        set my value-held to amount
+    end paragraph
+end implementation
+
+meter begin implementation
+    public doubled returns number begin paragraph
+        give my value-held times 2
+    end paragraph
+end implementation
+
+text begin extension
+    public shouted returns text begin paragraph
+        give my plus "!"
+    end paragraph
+end extension
+
+fn classes-demo returns number begin paragraph
+    value concrete is build constant-reader with level being 41
+    value viewed as reader is concrete
+    say viewed.read-level with nothing
+    give 0
+end paragraph
+
+!!! --- 9. Faults: attempt / caught / recover ---------------------------------
+
+fn faults-demo receives available as boolean returns number begin paragraph
+    variable recovered as number is 0
+    attempt
+        give read-value-guarded with available being available
+    caught read-fault as problem provided problem.reason does not equal ""
+        set recovered to minus 1
+    recover
+        !!! cleanup runs whether or not a fault was raised
+    end attempt
+    give recovered
+end paragraph
+
+private fn read-value-guarded receives available as boolean returns number begin paragraph
+    when available then
+        give 1
+    end when
+    raise read-fault with reason being "input is unavailable"
+    give 0
+end paragraph
+
+!!! --- 10. Tuples ------------------------------------------------------------
+
+fn tuples-demo returns number begin paragraph
+    value position is location with nothing
+    value (x, y) is position
+    give 0
+end paragraph
+
+private location returns tuple of (floating, floating) begin paragraph
+    give (negative 1.6, 2.4)
+end paragraph
+
+!!! --- 11. Queries (collect begin query) -------------------------------------
+
+fn queries-demo returns number begin paragraph
+    variable scores as array of number is []
+    append 5 to scores
+    append 15 to scores
+    append 25 to scores
+    value top is collect begin query
+        from each score in scores
+        where score is greater than 10
+        order by score descending
+        take 2
+        give score times 2
+    end query
+    give 0
+end paragraph
+
+!!! --- 12. Annotations and tests ---------------------------------------------
+!!!
+!!! Annotations are declaration metadata (@name(...) or prose note/context);
+!!! neither executes a decorator.  A test is `name begin test ... end test`.
+
+@doc(summary="Multiply the input by three", returns="The scaled value")
+note Review with owner being "runtime", approved being true
+context "What this paragraph is for, in words, for an agent reading it later."
+public hot-path receives value-in as number returns number begin paragraph
+    give value-in times 3
+end paragraph
+
+note intrinsic "console.writeln"
+public write-line receives line as text
+end paragraph
+
+the-hot-path-multiplies begin test
+    say hot-path with value-in being 14
+end test
+
+!!! --- 13. Text patterns and markup ------------------------------------------
+!!!
+!!! Matrix carries text patterns and markup documents as first-class prose.
+
+fn markup-demo returns text begin paragraph
+    give "a markup document, in prose"
+end paragraph
+
+!!! --- 14. The entry point ---------------------------------------------------
+
+public main returns override integer begin paragraph
+    variable _a as number is (advance with count being 0)
+    variable _b as number is (bindings-demo with nothing)
+    variable _c as number is (records-demo with nothing)
+    variable _d as number is (control-flow-demo with count being 5)
+    variable _e as number is (value-branches-demo with count being 1)
+    variable _f as number is (classes-demo with nothing)
+    variable _g as number is (faults-demo with available being true)
+    variable _h as number is (tuples-demo with nothing)
+    variable _i as number is (queries-demo with nothing)
+    variable _j as text is (markup-demo with nothing)
+    give 0
+end paragraph
