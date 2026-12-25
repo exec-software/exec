@@ -1338,6 +1338,22 @@ public extract-python receives source as text, path as text, language as text re
             end when
         end when
 
+        !!! Calls on this line become references.  A line that defines a name (a
+        !!! def or class) does not also reference its own name, so the defined
+        !!! names are passed to the detector to be skipped.
+        when not (def-name does not equal "" or class-name does not equal "") then
+            variable defined-here as array of text is []
+            when def-name does not equal "" then
+                append def-name to defined-here
+            otherwise when class-name does not equal "" then
+                append class-name to defined-here
+            end when
+            variable found-calls is (python-find-calls with line being line, defined-names being defined-here)
+            repeat for each call-name in found-calls
+                append (encode-reference with name being call-name, kind being "call", line being (line-index plus 1), offset being 0, from-name being container, member being no) to references
+            end repeat
+        end when
+
         set line-index to line-index plus 1
     end repeat
 
@@ -1350,4 +1366,91 @@ public extract-python receives source as text, path as text, language as text re
     end when
 
     give (encode-file-record with path being path, language being language, hash being hash, byte-count being byte-count, line-count being line-count, extractor being GRAPH_EXTRACTOR_REVISION, symbols-json being symbols, references-json being references, imports-json being imports)
+end paragraph
+
+!!! --- Reference and call detection ------------------------------------------
+!!!
+!!! A reference is a name the code reaches for: a call (name followed by an open
+!!! paren), or a bare mention.  Antimatter's ReferenceKind is call / new / extends
+!!! / implements / type / ref; for Python the meaningful ones are call (a function
+!!! or method invoked) and ref (a bare name).  `new` has no Python analogue (there
+!!! is no `new` keyword), and extends/implements/type are Python's bases and
+!!! annotations, collected as ref for now.
+!!!
+!!! The detector is conservative and line-oriented, like the rest of the scanner:
+!!! it finds an identifier that is followed by "(" (a call) and records it, skipping
+!!! the names the line itself defines (a def's own name, an import's local) so a
+!!! definition is not also counted as a reference to itself.  Strings and comments
+!!! are not stripped — a name inside a string is a false positive the scanner
+!!! accepts rather than a parse it attempts; the graph tolerates an occasional
+!!! extra reference far more easily than it would a missed one or a crash.
+public python-find-calls receives line as text, defined-names as array of text returns array of text begin paragraph
+    variable calls as array of text is []
+    variable len is nil.std.text::length with s being line
+    variable i as number is 0
+    repeat while i is less than len
+        !!! An identifier starts at a name character preceded by a non-name character
+        !!! (or the start of the line).
+        variable c is nil.std.text::substring with s being line, start being i, length being 1
+        when python-is-name-char with c being c then
+            !!! Is this the start of an identifier?  The previous character must not
+            !!! be a name character.
+            variable is-start as boolean is yes
+            when i is greater than 0 then
+                variable prev is nil.std.text::substring with s being line, start being (i minus 1), length being 1
+                when python-is-name-char with c being prev then
+                    set is-start to no
+                end when
+            end when
+            when is-start then
+                !!! Read the whole identifier.
+                variable name as text is ""
+                variable j is i
+                repeat while j is less than len
+                    variable jc is nil.std.text::substring with s being line, start being j, length being 1
+                    when python-is-name-char with c being jc then
+                        set name to name plus jc
+                        set j to j plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                !!! A call: the identifier is followed by "(" (ignoring spaces).
+                variable k is j
+                repeat while k is less than len
+                    variable kc is nil.std.text::substring with s being line, start being k, length being 1
+                    when kc equals " " then
+                        set k to k plus 1
+                    otherwise
+                        stop repeating
+                    end when
+                end repeat
+                variable is-call as boolean is no
+                when k is less than len then
+                    variable after-name is nil.std.text::substring with s being line, start being k, length being 1
+                    when after-name equals "(" then
+                        set is-call to yes
+                    end when
+                end when
+                when is-call then
+                    !!! Skip a name the line itself defines (a def's own name).
+                    variable is-defined as boolean is no
+                    repeat for each defined in defined-names
+                        when name equals defined then
+                            set is-defined to yes
+                        end when
+                    end repeat
+                    when not is-defined then
+                        append name to calls
+                    end when
+                end when
+                set i to j
+            otherwise
+                set i to i plus 1
+            end when
+        otherwise
+            set i to i plus 1
+        end when
+    end repeat
+    give calls
 end paragraph
