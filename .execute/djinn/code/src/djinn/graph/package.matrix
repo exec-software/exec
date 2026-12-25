@@ -1271,10 +1271,23 @@ public extract-python receives source as text, path as text, language as text re
         variable trimmed is nil.std.text::trim with s being line
         variable indent is (python-indent-width with line being line)
 
+        !!! A blank or comment-only line carries no definition and closes none:
+        !!! skip the container tracking for it, or a blank line at column zero
+        !!! would pop the enclosing definition and misattribute everything after
+        !!! it.  (A blank line's indent reads as zero, which would otherwise pop
+        !!! the stack.)
+        variable is-blank-or-comment as boolean is no
+        when trimmed equals "" then
+            set is-blank-or-comment to yes
+        otherwise when nil.std.text::starts_with with s being trimmed, prefix being "#" then
+            set is-blank-or-comment to yes
+        end when
+
         !!! Pop the container stack past this line's indentation: while the top
         !!! of the stack is indented at least as far as this line, this line is
         !!! no longer inside that definition, so pop it.  What remains is the
         !!! enclosing definition, if any.
+        when not is-blank-or-comment then
         repeat while (the length of container-stack-indents) is greater than 0
             variable top-indent is (container-stack-indents at ((the length of container-stack-indents) minus 1))
             when indent is greater than top-indent then
@@ -1292,6 +1305,7 @@ public extract-python receives source as text, path as text, language as text re
             set container-stack-names to new-names
             set container-stack-indents to new-indents
         end repeat
+        end when
 
         !!! The enclosing definition's name, for a symbol's container field.
         variable container as text is ""
