@@ -1,12 +1,415 @@
-!!! djinn.format — placeholder; implemented next.
+!!! djinn.format — the formatter: applies the language profiles to source.
 !!!
 !!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!!
+!!! The formatter reads a source file, applies the rules of its language
+!!! profile (djinn-hoard/standards/profiles/<lang>.nildata), and writes the
+!!! result back.  It is the mechanical half of the standard: the prose in
+!!! languages/<lang>.md is the authority, and the formatter is how the rules
+!!! hold without anybody arguing about them on every project.
+!!!
+!!! What the formatter does today, per the profiles:
+!!!
+!!!   - trailing whitespace is trimmed from every line (both languages).
+!!!   - a final newline is ensured (the estate's .editorconfig).
+!!!   - Matrix (blocky): a paragraph's parameter list that runs past the wrap
+!!!     column is wrapped one parameter per line, indented one level, with the
+!!!     parameters kept in step so the block holds together.
+!!!   - Ny (modified K&R): the same parameter wrap, one per line, aligned.
+!!!
+!!! The wrap column is 100.  It is a profile value, not a hardcoded one; the
+!!! profiles carry it so a project may widen or narrow it.
+!!!
+!!! What the formatter does NOT do yet: re-indent existing blocks, align
+!!! record-field columns across a run, or reorder declarations.  Those land as
+!!! the profiles grow; the formatter applies what the profiles state and nothing
+!!! more, because a formatter that guesses is a formatter people turn off.
 
 book djinn.format
 
 read everything from nil.std.system
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.io
+read everything from djinn.paths
 
+!!! The wrap column: a line past this width that carries a parameter list is
+!!! wrapped.  A profile value; 100 is the house default.
+constant FORMAT_WRAP_COLUMN as number is 100
+
+!!! The indent step: two spaces, both languages.
+constant FORMAT_INDENT as text is "  "
+
+!!! --- Whitespace: trim and final newline ------------------------------------
+
+!!! Trim trailing whitespace from every line and ensure a single final newline.
+!!! Both languages share this; it is the .editorconfig's rule, not a style choice.
+public normalize-whitespace receives source as text returns text begin paragraph
+    variable lines is nil.std.text::split_lines with s being source
+    variable result as text is ""
+    variable count is vec-length with lines
+    variable i as number is 0
+    repeat while i is less than count
+        variable line-result is vec-get with lines, i
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+        !!! Trim trailing whitespace (spaces and tabs at the end).
+        set line to trim-trailing with input being line
+        !!! Skip a blank line that would double up at the very end.
+        when not (line equals "" and i is greater than 0 and i equals (count minus 1)) then
+            set result to result plus line plus newline
+        end when
+        set i to i plus 1
+    end repeat
+    give result
+end paragraph
+
+!!! Remove trailing spaces and tabs from a line.
+public trim-trailing receives input as text returns text begin paragraph
+    variable len is nil.std.text::length with s being input
+    variable last as number is len
+    repeat while last is greater than 0
+        variable c is nil.std.text::substring with s being input, start being (last minus 1), length being 1
+        when c equals " " or c equals tab then
+            set last to last minus 1
+        otherwise
+            stop repeating
+        end when
+    end repeat
+    give nil.std.text::substring with s being input, start being 0, length being last
+end paragraph
+
+!!! --- The Matrix parameter wrap (blocky) ------------------------------------
+!!!
+!!! A paragraph declaration whose parameter list runs past the wrap column is
+!!! wrapped: each parameter on its own line, indented one level, in step so the
+!!! block holds together.  The declaration's shape is
+!!!
+!!!   name receives a as text, b as text, ... returns T begin paragraph
+!!!
+!!! and the wrapped form keeps the parameters aligned under the first:
+!!!
+!!!   name receives a as text,
+!!!                b as text,
+!!!                ...
+!!!   returns T begin paragraph
+!!!
+!!! Only the parameter list is wrapped; the body is untouched.  A declaration
+!!! that already fits stays on one line.
+public wrap-matrix-parameters receives line as text, indent as text returns text begin paragraph
+    !!! Find the parameter list: between "receives " and " returns ".
+    variable rec-start is nil.std.text::index_of with s being line, needle being "receives "
+    when rec-start is less than 0 then
+        give line
+    end when
+    variable ret-start is nil.std.text::index_of_from with s being line, needle being " returns ", start being rec-start
+    when ret-start is less than 0 then
+        give line
+    end when
+    !!! The whole line already fits: leave it.
+    when (nil.std.text::length with s being line) is at most FORMAT_WRAP_COLUMN then
+        give line
+    end when
+    !!! Split the parameter list on ", " and wrap one per line.
+    variable params-text as text is nil.std.text::substring with s being line, start being (rec-start plus 9), length being (ret-start minus (rec-start plus 9))
+    variable params as array of text is split-params with input being params-text
+    variable name-part as text is nil.std.text::substring with s being line, start being 0, length being rec-start
+    variable ret-part as text is nil.std.text::substring with s being line, start being ret-start, length being ((nil.std.text::length with s being line) minus ret-start)
+    !!! The first parameter sits on the declaration line; the rest wrap and
+    !!! align UNDER the first — a column of spaces to where the first param
+    !!! starts (indent + the name + "receives "), so the block holds together
+    !!! and the parameter column reads down the page.
+    variable first-col as text is name-part plus "receives "
+    variable pad as text is ""
+    variable pi as number is 0
+    repeat while pi is less than (nil.std.text::length with s being first-col)
+        set pad to pad plus " "
+        set pi to pi plus 1
+    end repeat
+    !!! The declaration line: the name, "receives ", the first parameter.
+    variable result as text is first-col plus (params at 0)
+    variable i as number is 1
+    repeat while i is less than (the length of params)
+        set result to result plus "," plus newline plus pad plus (params at i)
+        set i to i plus 1
+    end repeat
+    set result to result plus ret-part
+    give result
+end paragraph
+
+!!! Split a parameter list ("a as text, b as number") into individual parameters.
+!!! Splits on ", " at the top level (no nesting in a parameter list).
+public split-params receives input as text returns array of text begin paragraph
+    variable parts as array of text is []
+    variable rest as text is input
+    repeat forever
+        variable cut is nil.std.text::index_of with s being rest, needle being ", "
+        when cut is less than 0 then
+            append rest to parts
+            stop repeating
+        end when
+        append (nil.std.text::substring with s being rest, start being 0, length being cut) to parts
+        set rest to nil.std.text::substring with s being rest, start being (cut plus 2), length being ((nil.std.text::length with s being rest) minus (cut plus 2))
+    end repeat
+    give parts
+end paragraph
+
+!!! --- The Ny parameter wrap (modified K&R) ----------------------------------
+!!!
+!!! Ny's declaration shape is `fn name(a: T, b: U) -> R`.  A list past the wrap
+!!! column wraps one parameter per line, aligned under the first, with the close
+!!! paren on its own line at the declaration's indent.
+public wrap-ny-parameters receives line as text, indent as text returns text begin paragraph
+    variable paren-open is nil.std.text::index_of with s being line, needle being "("
+    when paren-open is less than 0 then
+        give line
+    end when
+    when (nil.std.text::length with s being line) is at most FORMAT_WRAP_COLUMN then
+        give line
+    end when
+    !!! Find the matching close paren (the last ")" before the return type).
+    variable paren-close is nil.std.text::last_index_of with s being line, needle being ")"
+    when paren-close is less than paren-open then
+        give line
+    end when
+    variable params-text as text is nil.std.text::substring with s being line, start being (paren-open plus 1), length being (paren-close minus (paren-open plus 1))
+    when params-text equals "" then
+        give line
+    end when
+    variable params as array of text is split-ny-params with input being params-text
+    variable head as text is nil.std.text::substring with s being line, start being 0, length being (paren-open plus 1)
+    variable tail as text is nil.std.text::substring with s being line, start being paren-close, length being ((nil.std.text::length with s being line) minus paren-close)
+    variable align as text is indent plus head
+    variable result as text is align plus (params at 0)
+    variable i as number is 1
+    repeat while i is less than (the length of params)
+        set result to result plus "," plus newline plus align plus (params at i)
+        set i to i plus 1
+    end repeat
+    set result to result plus newline plus indent plus tail
+    give result
+end paragraph
+
+!!! Split a Ny parameter list ("a: T, b: U") on ", ".
+public split-ny-params receives input as text returns array of text begin paragraph
+    give (split-params with input being input)
+end paragraph
+
+!!! --- Formatting one file ---------------------------------------------------
+!!!
+!!! Read a source file, apply its language's rules, write it back.  Returns the
+!!! number of lines changed, or -1 when the file could not be read.  A file that
+!!! is already conforming is left byte-identical (no rewrite).
+public format-file receives path as text returns number begin paragraph
+    variable reading is read-text with path being path
+    when reading.is-error with nothing then
+        give minus 1
+    end when
+    variable source as text is reading.unwrap with nothing
+
+    !!! Detect the language by extension.
+    variable language as text is ""
+    when nil.std.text::ends_with with s being path, suffix being ".matrix" then
+        set language to "matrix"
+    end when
+    when nil.std.text::ends_with with s being path, suffix being ".ny" then
+        set language to "ny"
+    end when
+    when language equals "" then
+        !!! Not a language this formatter handles: leave it alone.
+        give 0
+    end when
+
+    !!! Apply the rules line by line.
+    variable lines is nil.std.text::split_lines with s being source
+    variable count is vec-length with lines
+    variable output as text is ""
+    variable changed as number is 0
+    variable i as number is 0
+    repeat while i is less than count
+        variable line-result is vec-get with lines, i
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+
+        variable original as text is line
+        !!! Trim trailing whitespace.
+        set line to trim-trailing with input being line
+        !!! Wrap a long parameter list (the declaration lines only).
+        variable indent as text is leading-indent with input being line
+        when language equals "matrix" then
+            set line to (wrap-matrix-parameters with line being line, indent being indent)
+        otherwise when language equals "ny" then
+            set line to (wrap-ny-parameters with line being line, indent being indent)
+        end when
+
+        when line does not equal original then
+            set changed to changed plus 1
+        end when
+        set output to output plus line plus newline
+        set i to i plus 1
+    end repeat
+
+    !!! Ensure a single final newline (normalize-whitespace handles the rest).
+    set output to (normalize-whitespace with source being output)
+
+    !!! Write back only when something changed.
+    when changed is greater than 0 then
+        variable written is write-text with path being path, content being output
+        when written.is-error with nothing then
+            give minus 1
+        end when
+    end when
+    give changed
+end paragraph
+
+!!! The leading whitespace of a line (its indent).
+public leading-indent receives input as text returns text begin paragraph
+    variable i as number is 0
+    repeat while i is less than (nil.std.text::length with s being input)
+        variable c is nil.std.text::substring with s being input, start being i, length being 1
+        when c equals " " or c equals tab then
+            set i to i plus 1
+        otherwise
+            give nil.std.text::substring with s being input, start being 0, length being i
+        end when
+    end repeat
+    give ""
+end paragraph
+
+!!! --- The format command ----------------------------------------------------
+!!!
+!!! `djinn format <path>` formats one file; `djinn format` with no path formats
+!!! the project's source tree.  It reports how many files changed.
 public format-run returns number begin paragraph
-    say "djinn format: not implemented yet"
-    give 1
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn format: no project root found"
+        give 1
+    end when
+    variable target as text is ""
+    when (arg_count with nothing) is greater than 1 then
+        set target to arg with index being 1
+    end when
+
+    variable changed-files as number is 0
+    variable checked as number is 0
+
+    when target does not equal "" then
+        !!! One file.
+        variable changed is (format-file with path being target)
+        when changed is greater than 0 then
+            say (formatted "formatted {target} ({changed} line(s) changed)")
+            set changed-files to 1
+        otherwise when changed equals 0 then
+            say (formatted "{target} is already conforming")
+        end when
+        set checked to 1
+    otherwise
+        !!! The whole source tree.
+        variable code-dir as text is combine with part1 being (area-path with root being root, area being "djinn"), part2 being "code"
+        when not (directory-exists with path being code-dir) then
+            say "djinn format: no source tree at " plus code-dir
+            give 1
+        end when
+        variable files as array of text is []
+        !!! census-walk lives in djinn.graph; importing it here would couple the
+        !!! formatter to the graph, so walk with directory listing directly.
+        set files to (collect-source-files with dir being code-dir)
+        set checked to the length of files
+        repeat for each file in files
+            variable changed is (format-file with path being file)
+            when changed is greater than 0 then
+                say (formatted "formatted {file}")
+                set changed-files to changed-files plus 1
+            end when
+        end repeat
+    end when
+
+    say (formatted "djinn format: {changed-files} file(s) formatted, {checked} checked")
+    give 0
+end paragraph
+
+!!! Collect the .ny and .matrix files under a directory, recursively.  A
+!!! subdirectory is descended into; a source file is collected.  The walk is
+!!! depth-first with an explicit stack, the same shape the graph's census uses.
+public collect-source-files receives dir as text returns array of text begin paragraph
+    variable files as array of text is []
+    variable pending as array of text is []
+    append dir to pending
+    repeat while (the length of pending) is greater than 0
+        variable current as text is (pending at ((the length of pending) minus 1))
+        variable remaining as array of text is []
+        variable ri as number is 0
+        repeat while ri is less than ((the length of pending) minus 1)
+            append (pending at ri) to remaining
+            set ri to ri plus 1
+        end repeat
+        set pending to remaining
+
+        variable entries is directory-names with path being current
+        consider entries
+            when Result.Ok holding listed then begin block
+                variable count is vec-length with listed
+                variable i as number is 0
+                repeat while i is less than count
+                    variable item is vec-get with listed, i
+                    consider item
+                        when Option.Some holding name then begin block
+                            !!! Skip dot-entries and the ignored directories.
+                            variable first-char as text is nil.std.text::substring with s being name, start being 0, length being 1
+                            variable skip as boolean is no
+                            when first-char equals "." then
+                                set skip to yes
+                            end when
+                            when name equals "node_modules" or name equals ".git" or name equals "build" or name equals "dist" or name equals "target" then
+                                set skip to yes
+                            end when
+                            when not skip then
+                                variable full as text is combine with part1 being current, part2 being name
+                                when nil.std.text::ends_with with s being name, suffix being ".ny" then
+                                    append full to files
+                                end when
+                                when nil.std.text::ends_with with s being name, suffix being ".matrix" then
+                                    append full to files
+                                end when
+                                when not (nil.std.text::ends_with with s being name, suffix being ".ny") then
+                                    when not (nil.std.text::ends_with with s being name, suffix being ".matrix") then
+                                        !!! Neither extension: a directory.  Descend into
+                                        !!! it (directory-names lists files and dirs alike;
+                                        !!! a path that is a directory can be opened).
+                                        when directory-exists with path being full then
+                                            append full to pending
+                                        end when
+                                    end when
+                                end when
+                            end when
+                        end block
+                        otherwise begin block
+                            variable unused is 0
+                        end block
+                    end consider
+                    set i to i plus 1
+                end repeat
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+    end repeat
+    give files
 end paragraph

@@ -29,7 +29,8 @@ public deviation receives area as text, problem as text returns text begin parag
 end paragraph
 
 !!! The hoard must exist; without it nothing can be trusted.
-public check-hoard receives root as text, found as array of text returns array of text begin paragraph
+public check-hoard receives root as text,
+                            found as array of text returns array of text begin paragraph
     variable hoard as text is hoard-path with root being root
     when not (directory-exists with path being hoard) then
         append (deviation with area being "hoard", problem being "the hoard is missing; the gospel is gone") to found
@@ -39,7 +40,8 @@ end paragraph
 
 !!! Every corp document that lives in both the hoard and docs/ must match.
 !!! The hoard wins; a difference is a deviation, reported not repaired.
-public check-corp-docs receives root as text, found as array of text returns array of text begin paragraph
+public check-corp-docs receives root as text,
+                                found as array of text returns array of text begin paragraph
     variable hoard as text is hoard-path with root being root
     variable docs as text is combine with part1 being root, part2 being "docs"
     when not (directory-exists with path being docs) then
@@ -95,7 +97,8 @@ end paragraph
 
 !!! Lowercase file names are house style, set by the owner.  An uppercase
 !!! license or readme is a deviation.
-public check-lowercase-names receives root as text, found as array of text returns array of text begin paragraph
+public check-lowercase-names receives root as text,
+                                      found as array of text returns array of text begin paragraph
     value entries is directory-names with path being root
     consider entries
         when Result.Ok holding listed then begin block
@@ -126,7 +129,8 @@ end paragraph
 
 !!! The copyright line, from the hoard's copyright profile, must be present
 !!! in the license.  Read the profile rather than hardcoding the year.
-public check-copyright receives root as text, found as array of text returns array of text begin paragraph
+public check-copyright receives root as text,
+                                found as array of text returns array of text begin paragraph
     variable license_path as text is combine with part1 being root, part2 being "license"
     when not (exists with path being license_path) then
         append (deviation with area being "license", problem being "no license file at the project root") to found
@@ -151,7 +155,8 @@ end paragraph
 !!! older mark-less form — is a deviation: while copyright enforcement is on, it
 !!! is a build failure.  The mark-less form is named separately so the report says
 !!! exactly what is wrong and how to fix it.
-public check-source-copyright receives root as text, found as array of text returns array of text begin paragraph
+public check-source-copyright receives root as text,
+                                       found as array of text returns array of text begin paragraph
     variable code-dir as text is combine with part1 being (area-path with root being root, area being "djinn"), part2 being "code"
     when not (directory-exists with path being code-dir) then
         give found
@@ -193,7 +198,8 @@ end paragraph
 
 !!! The warehouse must exist and hold no plaintext database.  A .json or
 !!! unsealed store in the warehouse is a finding, not a style preference.
-public check-warehouse receives root as text, found as array of text returns array of text begin paragraph
+public check-warehouse receives root as text,
+                                found as array of text returns array of text begin paragraph
     variable warehouse as text is warehouse-path with root being root
     when not (directory-exists with path being warehouse) then
         append (deviation with area being "warehouse", problem being "the warehouse directory is missing") to found
@@ -265,3 +271,4 @@ public inspect-run returns number begin paragraph
     say "djinn inspect: run 'djinn format' to reconcile (hoard wins)"
     give 2
 end paragraph
+

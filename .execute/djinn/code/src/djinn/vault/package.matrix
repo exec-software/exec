@@ -95,7 +95,8 @@ end paragraph
 !!! Seal a vault entry: its bytes (hex), under the vault key, with its
 !!! content-address bound in.  Returns the sealed entry — the wrapped per-entry
 !!! key, the nonce, and the ciphertext — or an empty sealed entry on failure.
-public seal-entry receives payload-hex as text, vault-key-hex as text returns sealed-entry begin paragraph
+public seal-entry receives payload-hex as text,
+                           vault-key-hex as text returns sealed-entry begin paragraph
     variable result as sealed-entry is build sealed-entry with wrapped-key being "", nonce being "", ciphertext being "", digest being ""
 
     variable digest is (entry-digest with payload-hex being payload-hex)
@@ -303,7 +304,8 @@ public load-entries receives vault-dir as text returns array of vault-entry-reco
 end paragraph
 
 !!! Write the index from an array of records.  Returns true on success.
-public save-entries receives vault-dir as text, entries as array of vault-entry-record returns boolean begin paragraph
+public save-entries receives vault-dir as text,
+                             entries as array of vault-entry-record returns boolean begin paragraph
     variable made is create-directory-all with path being vault-dir
     when made.is-error with nothing then
         give false
@@ -330,7 +332,10 @@ end paragraph
 
 !!! Seal a payload and store it in the vault under a name.  Returns the index
 !!! record for the stored entry, or an empty record on failure.
-public store-entry receives vault-dir as text, name as text, payload-hex as text, vault-key-hex as text returns vault-entry-record begin paragraph
+public store-entry receives vault-dir as text,
+                            name as text,
+                            payload-hex as text,
+                            vault-key-hex as text returns vault-entry-record begin paragraph
     variable result as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
 
     variable digest is (entry-digest with payload-hex being payload-hex)
@@ -375,7 +380,8 @@ public store-entry receives vault-dir as text, name as text, payload-hex as text
 end paragraph
 
 !!! Find a stored entry by name, or an empty record when there is none.
-public find-entry receives vault-dir as text, name as text returns vault-entry-record begin paragraph
+public find-entry receives vault-dir as text,
+                           name as text returns vault-entry-record begin paragraph
     variable empty as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
     variable entries is (load-entries with vault-dir being vault-dir)
     repeat for each entry in entries
@@ -389,7 +395,9 @@ end paragraph
 !!! Load and open a stored entry by name.  Returns the payload as hex, or "" when
 !!! the entry is missing, the vault key is wrong, or the content-address does not
 !!! match — a damaged or swapped entry is refused, not returned.
-public load-entry receives vault-dir as text, name as text, vault-key-hex as text returns text begin paragraph
+public load-entry receives vault-dir as text,
+                           name as text,
+                           vault-key-hex as text returns text begin paragraph
     variable entry is (find-entry with vault-dir being vault-dir, name being name)
     when entry.name equals "" then
         give ""
@@ -416,7 +424,9 @@ end paragraph
 
 !!! Verify a stored entry: open it and confirm the payload's content-address still
 !!! matches what the index names.  Returns true when the entry is intact.
-public verify-entry receives vault-dir as text, name as text, vault-key-hex as text returns boolean begin paragraph
+public verify-entry receives vault-dir as text,
+                             name as text,
+                             vault-key-hex as text returns boolean begin paragraph
     variable payload-hex is (load-entry with vault-dir being vault-dir, name being name, vault-key-hex being vault-key-hex)
     when payload-hex equals "" then
         give false
@@ -428,3 +438,4 @@ public verify-entry receives vault-dir as text, name as text, vault-key-hex as t
     end when
     give false
 end paragraph
+

@@ -306,14 +306,16 @@ cdn-page receives who as text returns http-response begin paragraph
 end paragraph
 
 
-cdn-file receives request as http-request, found as route-result returns http-response begin paragraph
+cdn-file receives request as http-request,
+                  found as route-result returns http-response begin paragraph
     value rest is capture-of with result being found, name being "rest"
     give serve-static with root being (djinn.http.dashboard::active).cdn-root,
         path being rest, request being request, seconds being 300
 end paragraph
 
 
-asset-file receives request as http-request, found as route-result returns http-response begin paragraph
+asset-file receives request as http-request,
+                    found as route-result returns http-response begin paragraph
     value rest is capture-of with result being found, name being "rest"
     give serve-static with root being (djinn.http.dashboard::active).public-root,
         path being ("assets/" plus rest), request being request, seconds being 3600
@@ -385,3 +387,4 @@ sign-out receives who as text returns http-response begin paragraph
     give with-ended-cookie with response being answer-page,
         secure being (djinn.http.dashboard::active).secure-cookies
 end paragraph
+

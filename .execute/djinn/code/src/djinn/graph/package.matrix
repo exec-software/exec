@@ -172,7 +172,8 @@ end paragraph
 
 !!! Write the manifest back to disk (atomically: temp then rename, as Antimatter
 !!! does).  Returns true on success.
-public save-manifest receives root as text, manifest as nil.std.nildata.Value returns boolean begin paragraph
+public save-manifest receives root as text,
+                              manifest as nil.std.nildata.Value returns boolean begin paragraph
     variable dir-made is create-directory-all with path being (graph-dir with root being root)
     when dir-made.is-error with nothing then
         give false
@@ -430,7 +431,14 @@ end paragraph
 
 !!! One SymbolRecord: name, kind, container, exported, startLine, endLine,
 !!! startOffset, endOffset.  container is empty text when there is none (null).
-public encode-symbol receives name as text, kind as text, container as text, exported as boolean, start-line as number, end-line as number, start-offset as number, end-offset as number returns text begin paragraph
+public encode-symbol receives name as text,
+                              kind as text,
+                              container as text,
+                              exported as boolean,
+                              start-line as number,
+                              end-line as number,
+                              start-offset as number,
+                              end-offset as number returns text begin paragraph
     variable container-json as text is (json-null with nothing)
     when container does not equal "" then
         set container-json to (json-string with s being container)
@@ -449,7 +457,12 @@ end paragraph
 
 !!! One ReferenceRecord: name, kind, line, offset, from, member.  from is empty
 !!! text when there is none (null).
-public encode-reference receives name as text, kind as text, line as number, offset as number, from-name as text, member as boolean returns text begin paragraph
+public encode-reference receives name as text,
+                                 kind as text,
+                                 line as number,
+                                 offset as number,
+                                 from-name as text,
+                                 member as boolean returns text begin paragraph
     variable from-json as text is (json-null with nothing)
     when from-name does not equal "" then
         set from-json to (json-string with s being from-name)
@@ -465,7 +478,10 @@ public encode-reference receives name as text, kind as text, line as number, off
 end paragraph
 
 !!! One ImportRecord: imported, local, source, line.
-public encode-import receives imported as text, local as text, source as text, line as number returns text begin paragraph
+public encode-import receives imported as text,
+                              local as text,
+                              source as text,
+                              line as number returns text begin paragraph
     variable parts as array of text is []
     append (json-field with key being "imported", value-json being (json-string with s being imported)) to parts
     append (json-field with key being "local", value-json being (json-string with s being local)) to parts
@@ -502,7 +518,15 @@ end paragraph
 !!! The fixed order, matching Antimatter's KEY_ORDER exactly:
 !!!   path, language, hash, bytes, lines, extractor, symbols, references, imports
 
-public encode-file-record receives path as text, language as text, hash as text, byte-count as number, line-count as number, extractor as number, symbols-json as array of text, references-json as array of text, imports-json as array of text returns text begin paragraph
+public encode-file-record receives path as text,
+                                   language as text,
+                                   hash as text,
+                                   byte-count as number,
+                                   line-count as number,
+                                   extractor as number,
+                                   symbols-json as array of text,
+                                   references-json as array of text,
+                                   imports-json as array of text returns text begin paragraph
     variable parts as array of text is []
     append (json-field with key being "path", value-json being (json-string with s being path)) to parts
     append (json-field with key being "language", value-json being (json-string with s being language)) to parts
@@ -602,7 +626,9 @@ end paragraph
 !!!
 !!! The result is an array of absolute file paths.  A directory that cannot be
 !!! read is skipped, not fatal.
-public census-walk receives root as text, max-file-bytes as number, collected as array of text returns array of text begin paragraph
+public census-walk receives root as text,
+                            max-file-bytes as number,
+                            collected as array of text returns array of text begin paragraph
     variable pending as array of text is []
     append root to pending
     variable seen as number is 0
@@ -738,7 +764,8 @@ public manifest-versions receives manifest as nil.std.nildata.Value returns nil.
 end paragraph
 
 !!! The current version of a key, or 0 when the key is absent.
-public manifest-version-of receives manifest as nil.std.nildata.Value, key as text returns number begin paragraph
+public manifest-version-of receives manifest as nil.std.nildata.Value,
+                                    key as text returns number begin paragraph
     variable versions is (manifest-versions with manifest being manifest)
     variable found is nil.std.nildata::object_get with `value` being versions, key being key
     variable version as number is 0
@@ -765,7 +792,9 @@ end paragraph
 
 !!! Set a key's version in the manifest's versions object, returning the new
 !!! manifest.  A failure leaves the manifest unchanged.
-public manifest-set-version receives manifest as nil.std.nildata.Value, key as text, version as number returns nil.std.nildata.Value begin paragraph
+public manifest-set-version receives manifest as nil.std.nildata.Value,
+                                     key as text,
+                                     version as number returns nil.std.nildata.Value begin paragraph
     variable versions is (manifest-versions with manifest being manifest)
     variable version-value-result is nil.std.nildata::integer_value with `number` being (formatted "{version}")
     when version-value-result.is-error with nothing then
@@ -838,7 +867,10 @@ end paragraph
 !!! Compare-and-set a key's body.  Returns a put receipt.  The body is written
 !!! atomically and the version advances only after it lands; a version mismatch is
 !!! a conflict and writes nothing.
-public store-put receives root as text, key as text, body as text, expected-version as number returns put-receipt begin paragraph
+public store-put receives root as text,
+                          key as text,
+                          body as text,
+                          expected-version as number returns put-receipt begin paragraph
     variable manifest is (load-manifest with root being root)
     variable current is (manifest-version-of with manifest being manifest, key being key)
     when current does not equal expected-version then
@@ -1244,7 +1276,9 @@ end paragraph
 !!! at the same or lower indentation — an approximation a scanner makes and a
 !!! parser would not, and it is good enough for the graph's questions (what is
 !!! defined, where, and what it calls).
-public extract-python receives source as text, path as text, language as text returns text begin paragraph
+public extract-python receives source as text,
+                               path as text,
+                               language as text returns text begin paragraph
     !!! split_lines returns a vec<text> directly on the Matrix surface.
     variable lines is nil.std.text::split_lines with s being source
     variable line-count is vec-length with lines
@@ -1386,7 +1420,8 @@ end paragraph
 !!! are not stripped — a name inside a string is a false positive the scanner
 !!! accepts rather than a parse it attempts; the graph tolerates an occasional
 !!! extra reference far more easily than it would a missed one or a crash.
-public python-find-calls receives line as text, defined-names as array of text returns array of text begin paragraph
+public python-find-calls receives line as text,
+                                  defined-names as array of text returns array of text begin paragraph
     variable calls as array of text is []
     variable len is nil.std.text::length with s being line
     variable i as number is 0
@@ -1456,3 +1491,4 @@ public python-find-calls receives line as text, defined-names as array of text r
     end repeat
     give calls
 end paragraph
+

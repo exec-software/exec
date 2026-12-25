@@ -90,7 +90,9 @@ end paragraph
 !!! Wrap a per-shard key under the per-database key, with a nonce.  Returns the
 !!! wrapped key as hex, or "" on failure.  The wrapped key is what sits beside
 !!! the shard on disk; the per-shard key itself never does.
-public wrap-shard-key receives shard-key-hex as text, database-key-hex as text, nonce-hex as text returns text begin paragraph
+public wrap-shard-key receives shard-key-hex as text,
+                               database-key-hex as text,
+                               nonce-hex as text returns text begin paragraph
     variable wrapped is chacha20-poly1305-encrypt-hex with key-hex being database-key-hex, nonce-hex being nonce-hex, aad-hex being "", plaintext-hex being shard-key-hex
     when wrapped.is-error with nothing then
         give ""
@@ -101,7 +103,9 @@ end paragraph
 !!! Unwrap a per-shard key under the per-database key.  Returns the per-shard
 !!! key as hex, or "" when the tag does not verify — which means the wrong
 !!! database key, or a wrapped key that was altered.
-public unwrap-shard-key receives wrapped-key-hex as text, database-key-hex as text, nonce-hex as text returns text begin paragraph
+public unwrap-shard-key receives wrapped-key-hex as text,
+                                 database-key-hex as text,
+                                 nonce-hex as text returns text begin paragraph
     variable shard-key is chacha20-poly1305-decrypt-hex with key-hex being database-key-hex, nonce-hex being nonce-hex, aad-hex being "", ciphertext-hex being wrapped-key-hex
     when shard-key.is-error with nothing then
         give ""
@@ -119,7 +123,10 @@ end paragraph
 !!! shard's: the AEAD will not open a ciphertext unless the digest presented
 !!! with it is the one it was sealed under.  This is what keeps the manifest's
 !!! content-address honest even though the payload on disk is ciphertext.
-public encrypt-shard receives payload-hex as text, shard-key-hex as text, nonce-hex as text, digest-hex as text returns text begin paragraph
+public encrypt-shard receives payload-hex as text,
+                              shard-key-hex as text,
+                              nonce-hex as text,
+                              digest-hex as text returns text begin paragraph
     variable sealed is chacha20-poly1305-encrypt-hex with key-hex being shard-key-hex, nonce-hex being nonce-hex, aad-hex being digest-hex, plaintext-hex being payload-hex
     when sealed.is-error with nothing then
         give ""
@@ -130,7 +137,10 @@ end paragraph
 !!! Decrypt a shard payload under a per-shard key, verifying the bound digest.
 !!! Returns the payload as hex, or "" when the tag does not verify or the
 !!! digest does not match — a damaged shard, a swapped shard, or the wrong key.
-public decrypt-shard receives ciphertext-hex as text, shard-key-hex as text, nonce-hex as text, digest-hex as text returns text begin paragraph
+public decrypt-shard receives ciphertext-hex as text,
+                              shard-key-hex as text,
+                              nonce-hex as text,
+                              digest-hex as text returns text begin paragraph
     variable payload is chacha20-poly1305-decrypt-hex with key-hex being shard-key-hex, nonce-hex being nonce-hex, aad-hex being digest-hex, ciphertext-hex being ciphertext-hex
     when payload.is-error with nothing then
         give ""
@@ -148,7 +158,9 @@ end paragraph
 !!! The result is a record so the three pieces stay together and cannot be
 !!! mismatched: a wrapped key from one shard beside a ciphertext from another
 !!! would not open, and should not be able to.
-public seal-shard receives payload-hex as text, database-key-hex as text, digest-hex as text returns sealed-shard begin paragraph
+public seal-shard receives payload-hex as text,
+                           database-key-hex as text,
+                           digest-hex as text returns sealed-shard begin paragraph
     variable result as sealed-shard is build sealed-shard with wrapped-key being "", nonce being "", ciphertext being ""
 
     variable shard-key is (new-shard-key with nothing)
@@ -179,7 +191,9 @@ end paragraph
 !!! Open a sealed shard: unwrap the per-shard key under the per-database key,
 !!! decrypt the payload under it, verifying the bound digest.  Returns the
 !!! payload as hex, or "" when any layer fails.
-public open-shard receives sealed as sealed-shard, database-key-hex as text, digest-hex as text returns text begin paragraph
+public open-shard receives sealed as sealed-shard,
+                           database-key-hex as text,
+                           digest-hex as text returns text begin paragraph
     variable shard-key is (unwrap-shard-key with wrapped-key-hex being sealed.wrapped-key, database-key-hex being database-key-hex, nonce-hex being sealed.nonce)
     when shard-key equals "" then
         give ""

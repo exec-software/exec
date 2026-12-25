@@ -71,7 +71,8 @@ constant SEAL_VAULT_SCHEMA as text is "djinn.seal.vault.v1"
 !!! Derive the unwrap key from a passphrase and a salt (both hex).  Returns the
 !!! unwrap key as hex, or "" when the inputs are not valid hex.  This is the
 !!! second factor: the vault file alone does not yield the root key.
-public derive-unwrap-key receives passphrase-hex as text, salt-hex as text returns text begin paragraph
+public derive-unwrap-key receives passphrase-hex as text,
+                                  salt-hex as text returns text begin paragraph
     variable derived is kdf-pbkdf2-sha256-hex with passphrase-hex being passphrase-hex, salt-hex being salt-hex, iterations being SEAL_PBKDF2_ITERATIONS, key-length being SEAL_KEY_BYTES
     when derived.is-error with nothing then
         give ""
@@ -84,7 +85,9 @@ end paragraph
 !!! Wrap a root key (hex) under an unwrap key (hex) with a nonce (hex), using
 !!! ChaCha20-Poly1305.  Returns the ciphertext-with-tag as hex, or "" on failure.
 !!! The root key is the plaintext; it is encrypted, never stored in the clear.
-public wrap-root-key receives root-key-hex as text, unwrap-key-hex as text, nonce-hex as text returns text begin paragraph
+public wrap-root-key receives root-key-hex as text,
+                              unwrap-key-hex as text,
+                              nonce-hex as text returns text begin paragraph
     variable wrapped is chacha20-poly1305-encrypt-hex with key-hex being unwrap-key-hex, nonce-hex being nonce-hex, aad-hex being "", plaintext-hex being root-key-hex
     when wrapped.is-error with nothing then
         give ""
@@ -95,7 +98,9 @@ end paragraph
 !!! Unwrap a root key (hex) under an unwrap key (hex) with a nonce (hex).  Returns
 !!! the root key as hex, or "" when the tag does not verify — which means the
 !!! passphrase was wrong, or the vault was altered.
-public unwrap-root-key receives wrapped-hex as text, unwrap-key-hex as text, nonce-hex as text returns text begin paragraph
+public unwrap-root-key receives wrapped-hex as text,
+                                unwrap-key-hex as text,
+                                nonce-hex as text returns text begin paragraph
     variable root is chacha20-poly1305-decrypt-hex with key-hex being unwrap-key-hex, nonce-hex being nonce-hex, aad-hex being "", ciphertext-hex being wrapped-hex
     when root.is-error with nothing then
         give ""
@@ -109,7 +114,8 @@ end paragraph
 !!! HKDF-SHA256 over the label "warehouse/" + database-id.  The root key never
 !!! encrypts a database directly; it only seeds the per-database key, so losing one
 !!! database key compromises one database and not the root.
-public derive-database-key receives root-key-hex as text, database-id as text returns text begin paragraph
+public derive-database-key receives root-key-hex as text,
+                                    database-id as text returns text begin paragraph
     variable label is ("warehouse/" plus database-id)
     variable label-hex is (hex-encode with data being (vec-from with elements being (to-bytes with s being label)))
     variable salt-hex is (hex-encode with data being (vec-from with elements being (to-bytes with s being database-id)))
@@ -138,7 +144,8 @@ end paragraph
 !!! Does a candidate unwrap key match the stored verifier?  The verifier is a
 !!! SHA-256 and the comparison is of two fixed-length hex strings; the expensive
 !!! part is the PBKDF2 derivation, which happens regardless of the outcome.
-public verifier-matches receives candidate-hex as text, stored-hex as text returns boolean begin paragraph
+public verifier-matches receives candidate-hex as text,
+                                 stored-hex as text returns boolean begin paragraph
     when candidate-hex equals stored-hex then
         give true
     end when
@@ -286,7 +293,8 @@ public root-key-path receives vault-dir as text returns text begin paragraph
 end paragraph
 
 !!! Write the sealed root key metadata.  Returns true on success.
-public save-root-key receives vault-dir as text, sealed as sealed-root-key returns boolean begin paragraph
+public save-root-key receives vault-dir as text,
+                              sealed as sealed-root-key returns boolean begin paragraph
     variable made is create-directory-all with path being vault-dir
     when made.is-error with nothing then
         give false
@@ -483,3 +491,4 @@ public vault-unlock-run returns number begin paragraph
     say "the vault is unlocked"
     give 0
 end paragraph
+

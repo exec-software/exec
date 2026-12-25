@@ -246,7 +246,9 @@ end paragraph
 
 !!! --- Reading annotations -----------------------------------------------------
 
-capture-doc-annotation receives lines as vec of text, index as number, first-line as text returns annotation-capture begin paragraph
+capture-doc-annotation receives lines as vec of text,
+                                index as number,
+                                first-line as text returns annotation-capture begin paragraph
     value total as number is vec-length with lines
     value open-size as number is nil.std.text::length with s being first-line
     variable body as text is substring with s being first-line, start being 5, length being (open-size minus 5)
@@ -279,7 +281,9 @@ capture-doc-annotation receives lines as vec of text, index as number, first-lin
     give build annotation-capture with body being (normalize-annotation-spacing with body being body), next-index being cursor
 end paragraph
 
-attach-doc-annotation receives body as text, pending-summary as text, pending-returns as text returns nothing begin paragraph
+attach-doc-annotation receives body as text,
+                               pending-summary as text,
+                               pending-returns as text returns nothing begin paragraph
     variable unused-summary as text is pending-summary
     variable unused-returns as text is pending-returns
     value ignored is annotation-value with body being body, key being "summary"
@@ -396,7 +400,10 @@ append-current receives mutable decls as array of api-decl, module-name as text,
     give decls
 end paragraph
 
-scan-matrix-source receives mutable decls as array of api-decl, source as text, relative as text, errors as array of text returns array of api-decl begin paragraph
+scan-matrix-source receives mutable decls as array of api-decl,
+                            source as text,
+                            relative as text,
+                            errors as array of text returns array of api-decl begin paragraph
     value lines is split_lines with s being source
     value total as number is vec-length with lines
     variable index as number is 0
@@ -487,7 +494,8 @@ scan-matrix-source receives mutable decls as array of api-decl, source as text, 
             continue repeating
         end when
 
-        when (nil.std.text::starts_with with s being lower-trim, prefix being "public ") and ((contains with s being lower-trim, needle being " receives ") or (contains with s being lower-trim, needle being " returns ") or (contains with s being lower-trim, needle being " begin paragraph")) then
+        when (nil.std.text::starts_with with s being lower-trim, prefix being "public ") and ((contains with s being lower-trim, needle being " receives ") or (contains with s being lower-trim,
+                                                                                                                                                         needle being " returns ") or (contains with s being lower-trim, needle being " begin paragraph")) then
             value after-public is substring with s being trimmed, start being 7, length being ((nil.std.text::length with s being trimmed) minus 7)
             value bare-name is function-name-after-public with rest being after-public
             when not (bare-name equals "") then
@@ -513,7 +521,8 @@ scan-matrix-source receives mutable decls as array of api-decl, source as text, 
             continue repeating
         end when
 
-        when (contains with s being lower-trim, needle being " receives ") or (contains with s being lower-trim, needle being " returns ") or (contains with s being lower-trim, needle being " begin paragraph") then
+        when (contains with s being lower-trim, needle being " receives ") or (contains with s being lower-trim,
+                                                                        needle being " returns ") or (contains with s being lower-trim, needle being " begin paragraph") then
             set pending-summary to ""
             set pending-returns to ""
             set index to index plus 1
@@ -558,7 +567,10 @@ end paragraph
 
 !!! --- Ny source ----------------------------------------------------------------
 
-scan-ny-source receives mutable decls as array of api-decl, source as text, relative as text, errors as array of text returns array of api-decl begin paragraph
+scan-ny-source receives mutable decls as array of api-decl,
+                        source as text,
+                        relative as text,
+                        errors as array of text returns array of api-decl begin paragraph
     value lines is split_lines with s being source
     value total as number is vec-length with lines
     variable index as number is 0
@@ -775,7 +787,10 @@ end paragraph
 
 !!! --- Entry points -------------------------------------------------------------
 
-scan-source receives mutable decls as array of api-decl, source as text, relative as text, mutable errors as array of text returns array of api-decl begin paragraph
+scan-source receives mutable decls as array of api-decl,
+                     source as text,
+                     relative as text,
+                     mutable errors as array of text returns array of api-decl begin paragraph
     value ext is to_lower with s being (nil.std.io::extension_no_dot with path being relative)
     when ext equals "matrix" or ext equals "mat" then
         give scan-matrix-source with decls being decls, source being source, relative being relative, errors being errors
@@ -786,7 +801,9 @@ scan-source receives mutable decls as array of api-decl, source as text, relativ
     give decls
 end paragraph
 
-public scan-api receives root as text, files as array of text, errors as array of text returns array of api-decl begin paragraph
+public scan-api receives root as text,
+                         files as array of text,
+                         errors as array of text returns array of api-decl begin paragraph
     variable decls as array of api-decl is []
     variable index as number is 0
     repeat while index is less than (the length of files)
@@ -841,3 +858,4 @@ public group-modules receives decls as array of api-decl returns array of api-mo
     end repeat
     give modules
 end paragraph
+

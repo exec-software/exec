@@ -56,7 +56,9 @@ refused receives complaint as text returns dashboard-settings begin paragraph
 end paragraph
 
 
-text-at receives holder as nil.std.nildata.Value, key as text, fallback as text returns text begin paragraph
+text-at receives holder as nil.std.nildata.Value,
+                 key as text,
+                 fallback as text returns text begin paragraph
     value found is nil.std.nildata::object_get with `value` being holder, key being key
     consider found
         when Result.Ok holding maybe then begin block
@@ -76,7 +78,9 @@ text-at receives holder as nil.std.nildata.Value, key as text, fallback as text 
 end paragraph
 
 
-number-at receives holder as nil.std.nildata.Value, key as text, fallback as number returns number begin paragraph
+number-at receives holder as nil.std.nildata.Value,
+                   key as text,
+                   fallback as number returns number begin paragraph
     value found is nil.std.nildata::object_get with `value` being holder, key being key
     consider found
         when Result.Ok holding maybe then begin block
@@ -96,7 +100,9 @@ number-at receives holder as nil.std.nildata.Value, key as text, fallback as num
 end paragraph
 
 
-flag-at receives holder as nil.std.nildata.Value, key as text, fallback as boolean returns boolean begin paragraph
+flag-at receives holder as nil.std.nildata.Value,
+                 key as text,
+                 fallback as boolean returns boolean begin paragraph
     value found is nil.std.nildata::object_get with `value` being holder, key being key
     consider found
         when Result.Ok holding maybe then begin block
@@ -182,3 +188,4 @@ public load-settings receives path as text returns dashboard-settings begin para
         otherwise give refused with complaint being "the dashboard configuration gave no answer"
     end consider
 end paragraph
+

@@ -54,7 +54,8 @@ public digest-text receives raw as text returns text begin paragraph
     give ""
 end paragraph
 
-public ensure-directory receives path as text, mutable errors as array of text returns boolean begin paragraph
+public ensure-directory receives path as text,
+                                 mutable errors as array of text returns boolean begin paragraph
     when directory-exists with path being path then
         give yes
     end when
@@ -69,7 +70,9 @@ public ensure-directory receives path as text, mutable errors as array of text r
     give no
 end paragraph
 
-public write-output receives path as text, content as text, mutable errors as array of text returns boolean begin paragraph
+public write-output receives path as text,
+                             content as text,
+                             mutable errors as array of text returns boolean begin paragraph
     value outcome is write-text with path being path, content being content
     consider outcome
         when Result.Ok holding stored then give stored
@@ -107,7 +110,9 @@ public page-section receives target as text returns text begin paragraph
     give "docs"
 end paragraph
 
-public load-doc-pages receives root as text, files as array of text, mutable errors as array of text returns array of doc-page begin paragraph
+public load-doc-pages receives root as text,
+                               files as array of text,
+                               mutable errors as array of text returns array of doc-page begin paragraph
     variable pages as array of doc-page is []
     value docs-root is combine with part1 being root, part2 being "docs"
     variable index as number is 0
@@ -279,7 +284,8 @@ public js-string receives raw as text returns text begin paragraph
     give quote plus out plus quote
 end paragraph
 
-public build-search-index receives pages as array of doc-page, decls as array of api-decl returns text begin paragraph
+public build-search-index receives pages as array of doc-page,
+                                   decls as array of api-decl returns text begin paragraph
     variable out as text is "window.DJINN_DOC_INDEX = [" plus newline
     variable first-entry as boolean is yes
     variable index as number is 0
@@ -358,7 +364,10 @@ end paragraph
 
 !!! --- Page chrome ---------------------------------------------------------------
 
-public render-header receives title as text, prefix as text, site-name as text, version-label as text returns text begin paragraph
+public render-header receives title as text,
+                              prefix as text,
+                              site-name as text,
+                              version-label as text returns text begin paragraph
     variable out as text is "<!doctype html>" plus newline
     set out to out plus "<html lang='en' class='lambda' data-lambda-theme='dark'>" plus newline
     set out to out plus "<head>" plus newline
@@ -397,7 +406,9 @@ public render-footer receives site-name as text, version-label as text returns t
     give out
 end paragraph
 
-public render-doc-nav receives pages as array of doc-page, current as text, prefix as text returns text begin paragraph
+public render-doc-nav receives pages as array of doc-page,
+                               current as text,
+                               prefix as text returns text begin paragraph
     variable out as text is "<h2>documents</h2>"
     variable index as number is 0
     repeat while index is less than (the length of pages)
@@ -413,7 +424,10 @@ public render-doc-nav receives pages as array of doc-page, current as text, pref
     give out
 end paragraph
 
-public render-doc-page receives page as doc-page, pages as array of doc-page, site-name as text, version-label as text returns text begin paragraph
+public render-doc-page receives page as doc-page,
+                                pages as array of doc-page,
+                                site-name as text,
+                                version-label as text returns text begin paragraph
     value title-html is nil.std.markup::escape_text with content being page.title
     variable out as text is render-header with title being title-html, prefix being "", site-name being site-name, version-label being version-label
     set out to out plus "<div class='docs-layout'><aside class='doc-side'>"
@@ -425,7 +439,12 @@ public render-doc-page receives page as doc-page, pages as array of doc-page, si
     give out
 end paragraph
 
-public render-version-list receives out-root as text, current-dir as text, prefix as text, current-label as text, current-pages as number, current-decls as number returns text begin paragraph
+public render-version-list receives out-root as text,
+                                    current-dir as text,
+                                    prefix as text,
+                                    current-label as text,
+                                    current-pages as number,
+                                    current-decls as number returns text begin paragraph
     variable out as text is "<table class='rows'><thead><tr><th>version</th><th>state</th><th>documents</th><th>declarations</th></tr></thead><tbody>"
     set out to out plus "<tr><td class='mono'>" plus (nil.std.markup::escape_text with content being current-label) plus "</td><td><span class='state on'>current</span></td><td class='n'>" plus formatted "{current-pages}" plus "</td><td class='n'>" plus formatted "{current-decls}" plus "</td></tr>"
     value entries is load-versions with out-root being out-root
@@ -447,7 +466,15 @@ public render-version-list receives out-root as text, current-dir as text, prefi
     give out
 end paragraph
 
-public render-index receives project as project-info, out-root as text, current-dir as text, pages as array of doc-page, modules as array of api-module, decl-count as number, prefix as text, site-name as text, version-label as text returns text begin paragraph
+public render-index receives project as project-info,
+                             out-root as text,
+                             current-dir as text,
+                             pages as array of doc-page,
+                             modules as array of api-module,
+                             decl-count as number,
+                             prefix as text,
+                             site-name as text,
+                             version-label as text returns text begin paragraph
     value title-html is nil.std.markup::escape_text with content being project.name
     value version-html is nil.std.markup::escape_text with content being project.version
     variable out as text is render-header with title being (title-html plus " documentation"), prefix being prefix, site-name being site-name, version-label being version-label
@@ -503,7 +530,14 @@ public render-decl receives d as api-decl returns text begin paragraph
     give out
 end paragraph
 
-public render-api-index receives modules as array of api-module, out-root as text, current-dir as text, page-count as number, decl-count as number, prefix as text, site-name as text, version-label as text returns text begin paragraph
+public render-api-index receives modules as array of api-module,
+                                 out-root as text,
+                                 current-dir as text,
+                                 page-count as number,
+                                 decl-count as number,
+                                 prefix as text,
+                                 site-name as text,
+                                 version-label as text returns text begin paragraph
     variable out as text is render-header with title being "API reference", prefix being prefix, site-name being site-name, version-label being version-label
     set out to out plus "<section class='part hero'><h1>API reference</h1>"
     set out to out plus "<p class='lam-dim'>" plus formatted "{the length of modules}" plus " module(s), " plus formatted "{decl-count}" plus " public declaration(s)</p></section>"
@@ -524,7 +558,15 @@ public render-api-index receives modules as array of api-module, out-root as tex
     give out
 end paragraph
 
-public render-module-page receives mod as api-module, decls as array of api-decl, out-root as text, current-dir as text, prefix as text, site-name as text, version-label as text, current-pages as number, current-decls as number returns text begin paragraph
+public render-module-page receives mod as api-module,
+                                   decls as array of api-decl,
+                                   out-root as text,
+                                   current-dir as text,
+                                   prefix as text,
+                                   site-name as text,
+                                   version-label as text,
+                                   current-pages as number,
+                                   current-decls as number returns text begin paragraph
     value name-html is nil.std.markup::escape_text with content being mod.module-name
     variable out as text is render-header with title being (name-html plus " API"), prefix being prefix, site-name being site-name, version-label being version-label
     set out to out plus "<section class='part'>"
@@ -551,7 +593,9 @@ end paragraph
 
 !!! --- Assets --------------------------------------------------------------------
 
-public sync-assets receives root as text, out-root as text, mutable errors as array of text returns boolean begin paragraph
+public sync-assets receives root as text,
+                            out-root as text,
+                            mutable errors as array of text returns boolean begin paragraph
     variable ok as boolean is yes
     value assets-dir is combine with part1 being out-root, part2 being "assets"
     evaluate ensure-directory with path being assets-dir, errors being errors
@@ -588,7 +632,8 @@ end paragraph
 
 !!! --- Assembly ------------------------------------------------------------------
 
-public doc-source-files receives root as text, mutable errors as array of text returns array of text begin paragraph
+public doc-source-files receives root as text,
+                                 mutable errors as array of text returns array of text begin paragraph
     value docs-root is combine with part1 being root, part2 being "docs"
     give collect-files with root being docs-root, prefix being "", extensions being ["md", "markdown", "html", "htm", "nildata"], errors being errors
 end paragraph
@@ -600,13 +645,16 @@ public api-source-root receives root as text returns text begin paragraph
     give combine with part1 being code-root, part2 being "src"
 end paragraph
 
-public load-source-decls receives root as text, mutable errors as array of text returns array of api-decl begin paragraph
+public load-source-decls receives root as text,
+                                  mutable errors as array of text returns array of api-decl begin paragraph
     value src-root is api-source-root with root being root
     value api-files is collect-files with root being src-root, prefix being "", extensions being ["matrix", "mat", "ny"], errors being errors
     give scan-api with root being src-root, files being api-files, errors being errors
 end paragraph
 
-public check-site receives root as text, out-root as text, mutable deviations as array of text returns number begin paragraph
+public check-site receives root as text,
+                           out-root as text,
+                           mutable deviations as array of text returns number begin paragraph
     value project is load-project with root being root
     when not (project.complaint equals "") then
         append project.complaint to deviations
@@ -663,7 +711,9 @@ public check-site receives root as text, out-root as text, mutable deviations as
     give (the length of deviations)
 end paragraph
 
-public build-site receives root as text, out-root as text, mutable errors as array of text returns site-result begin paragraph
+public build-site receives root as text,
+                           out-root as text,
+                           mutable errors as array of text returns site-result begin paragraph
     value project is load-project with root being root
     variable project-name as text is project.name
     variable version-label as text is project.version
@@ -827,3 +877,4 @@ public doc-run returns number begin paragraph
     end when
     give 0
 end paragraph
+

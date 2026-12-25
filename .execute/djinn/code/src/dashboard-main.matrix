@@ -46,7 +46,8 @@ constant pass-timeout-ms as number is 1000
 !!! handler's.  nil-web keeps its own copy private to its demonstration, so
 !!! this is a second one rather than an import.
 
-with-connection-header receives response-text as text, keeping as boolean returns text begin paragraph
+with-connection-header receives response-text as text,
+                                keeping as boolean returns text begin paragraph
     value marker is crlf with nothing
     value cut is nil.std.text::index_of with s being response-text, needle being marker
     when cut is less than 0 then
@@ -128,3 +129,4 @@ main returns number begin paragraph
     evaluate stop-engine with server being server
     give 0
 end paragraph
+

@@ -45,7 +45,9 @@ end paragraph
 
 !!! --- Recompute the verifier for a candidate password.
 
-public verifier-for receives salt as text, rounds as number, secret as text returns text begin paragraph
+public verifier-for receives salt as text,
+                             rounds as number,
+                             secret as text returns text begin paragraph
     variable h as text is sha256-hex with data being (salt plus ":" plus secret)
     variable round as number is 1
     repeat while round is less than rounds
@@ -79,3 +81,4 @@ public accepts receives salt as text, rounds as number, verifier as text, offere
     end when
     give (verifier-for with salt being salt, rounds being rounds, secret being offered) equals verifier
 end paragraph
+

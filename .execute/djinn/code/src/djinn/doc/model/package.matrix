@@ -89,7 +89,9 @@ end record
 
 !!! --- Small nildata readers --------------------------------------------------
 
-public value-text-at receives holder as nil.std.nildata.Value, key as text, fallback as text returns text begin paragraph
+public value-text-at receives holder as nil.std.nildata.Value,
+                              key as text,
+                              fallback as text returns text begin paragraph
     value found is nil.std.nildata::object_get with `value` being holder, key being key
     consider found
         when Result.Ok holding maybe then begin block
@@ -108,7 +110,9 @@ public value-text-at receives holder as nil.std.nildata.Value, key as text, fall
     end consider
 end paragraph
 
-value-number-at receives holder as nil.std.nildata.Value, key as text, fallback as number returns number begin paragraph
+value-number-at receives holder as nil.std.nildata.Value,
+                         key as text,
+                         fallback as number returns number begin paragraph
     value found is nil.std.nildata::object_get with `value` being holder, key being key
     consider found
         when Result.Ok holding maybe then begin block
@@ -410,7 +414,10 @@ wanted-file receives relative as text, extensions as array of text returns boole
     give false
 end paragraph
 
-public collect-files receives root as text, prefix as text, extensions as array of text, errors as array of text returns array of text begin paragraph
+public collect-files receives root as text,
+                              prefix as text,
+                              extensions as array of text,
+                              errors as array of text returns array of text begin paragraph
     variable found as array of text is []
     when not (nil.std.io::directory_exists with path being root) then
         append (formatted "not a directory: {root}") to errors
@@ -462,3 +469,4 @@ public collect-files receives root as text, prefix as text, extensions as array 
     end repeat
     give found
 end paragraph
+
