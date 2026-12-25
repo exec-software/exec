@@ -22,6 +22,7 @@ read djinn.doc.site
 read djinn.build
 read djinn.refactor
 read djinn.log
+read djinn.audit
 
 main returns number begin paragraph
     variable command as text is ""
@@ -87,6 +88,9 @@ main returns number begin paragraph
     when command equals "refactor" then
         set outcome to "refactor"
     end when
+    when command equals "audit" then
+        set outcome to "audit"
+    end when
 
     variable result as number is 0
     switch outcome
@@ -137,6 +141,8 @@ main returns number begin paragraph
             set result to build-command-run with nothing
         case "refactor" then
             set result to refactor-run with nothing
+        case "audit" then
+            set result to audit-run with nothing
             stop switching
         otherwise
             evaluate cli-unknown with name being command

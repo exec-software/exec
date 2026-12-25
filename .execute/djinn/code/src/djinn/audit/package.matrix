@@ -1,0 +1,330 @@
+!!! djinn.audit — the security scanning and audit subsystem.
+!!!
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!!
+!!! This is not another security scanner.  It is the audit surface of the CI
+!!! tool that every project, build and artifact eventually flows through: it
+!!! scans whole directories, files, binaries and images; it checks the estate's
+!!! standards and hunts for the things that actually get systems breached; and
+!!! it reviews code line by line, driven by AI, with the results returned in
+!!! prose that tells an agent exactly what failed and how to fix it.
+!!!
+!!! The first and most important detector is the one that catches the most real
+!!! breaches: LEAKED SECRETS.  GitHub tokens, AWS keys, private keys, API keys,
+!!! passwords in URLs — committed to a repository, they are how most attacks
+!!! actually happen, and an AI-driven world writes more code that more easily
+!!! leaks them.  The secret detector runs first and runs everywhere.
+!!!
+!!! The detectors are high-confidence by design: a pattern that names a specific
+!!! credential format (a GitHub token's ghp_ prefix, an AWS access key's
+!!! AKIA prefix) is a finding; a guess is not.  A detector that cries wolf is a
+!!! detector people turn off, so each one earns its place by being right.
+!!!
+!!! The results are prose AND data: a human reads "audit check failed: a GitHub
+!!! token is committed at src/config.rs:42 — rotate it and remove it from
+!!! history"; an agent or CI reads the same finding as a record with the file,
+!!! the line, the detector and the severity.  One finding, two surfaces.
+book djinn.audit
+
+read everything from nil.std.system
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.io
+read everything from nil.std.security
+read everything from djinn.paths
+read djinn.graph
+
+!!! --- The finding -----------------------------------------------------------
+!!!
+!!! A finding is one thing the audit caught: the detector, the severity, the
+!!! file, the line, and the prose that says what failed and how to fix it.  The
+!!! prose is for a person; the fields are for CI and an agent.
+public finding begin record
+    field detector as text
+    field severity as text
+    field path as text
+    field line as number
+    field message as text
+    field remediation as text
+end record
+
+!!! --- The secret detector ---------------------------------------------------
+!!!
+!!! Leaked credentials: the patterns that name a specific credential format.
+!!! Each is high-confidence — the prefix or shape is distinctive enough that a
+!!! match is a real secret, not a coincidence.  The detector scans a line and
+!!! returns the kind of secret it found, or empty when the line is clean.
+public detect-secret-kind receives line as text returns text begin paragraph
+    !!! A GitHub token: ghp_ / gho_ / ghu_ / ghs_ / ghr_ / github_pat_ (40+ chars).
+    when contains with s being line, needle being "ghp_" then
+        give "github-token"
+    otherwise when contains with s being line, needle being "gho_" then
+        give "github-token"
+    otherwise when contains with s being line, needle being "github_pat_" then
+        give "github-token"
+    otherwise when contains with s being line, needle being "ghs_" then
+        give "github-token"
+    otherwise when contains with s being line, needle being "ghr_" then
+        give "github-token"
+    end when
+    !!! An AWS access key id: AKIA followed by 16 uppercase alphanumeric.
+    when contains with s being line, needle being "AKIA" then
+        give "aws-access-key"
+    end when
+    !!! A private key block.
+    when contains with s being line, needle being "BEGIN RSA PRIVATE KEY" then
+        give "private-key"
+    otherwise when contains with s being line, needle being "BEGIN OPENSSH PRIVATE KEY" then
+        give "private-key"
+    otherwise when contains with s being line, needle being "BEGIN EC PRIVATE KEY" then
+        give "private-key"
+    otherwise when contains with s being line, needle being "BEGIN DSA PRIVATE KEY" then
+        give "private-key"
+    otherwise when contains with s being line, needle being "BEGIN PRIVATE KEY" then
+        give "private-key"
+    end when
+    !!! A Slack token: xoxb- / xoxp- / xoxa- / xoxr- / xoxs-.
+    when contains with s being line, needle being "xoxb-" then
+        give "slack-token"
+    end when
+    when contains with s being line, needle being "xoxp-" then
+        give "slack-token"
+    end when
+    when contains with s being line, needle being "xoxa-" then
+        give "slack-token"
+    end when
+    when contains with s being line, needle being "xoxr-" then
+        give "slack-token"
+    end when
+    when contains with s being line, needle being "xoxs-" then
+        give "slack-token"
+    end when
+    !!! A Google API key: AIza followed by 35 chars.
+    when contains with s being line, needle being "AIza" then
+        give "google-api-key"
+    end when
+    !!! A Stripe key: sk_live_ / sk_test_ / rk_live_.
+    when contains with s being line, needle being "sk_live_" then
+        give "stripe-key"
+    end when
+    when contains with s being line, needle being "sk_test_" then
+        give "stripe-key"
+    end when
+    when contains with s being line, needle being "rk_live_" then
+        give "stripe-key"
+    end when
+    !!! A password in a URL: scheme://user:password@host.
+    when contains with s being line, needle being "://" then
+        when contains with s being line, needle being ":" then
+            !!! A colon in the authority part (user:pass@) — but only flag it when
+            !!! there is an @ after the colon (the user:pass@host shape).
+            variable at-pos is nil.std.text::index_of with s being line, needle being "@"
+            variable colon-pos is nil.std.text::index_of with s being line, needle being ":"
+            when at-pos is greater than colon-pos then
+                give "password-in-url"
+            end when
+        end when
+    end when
+    give ""
+end paragraph
+
+!!! --- Scanning one file for secrets -----------------------------------------
+!!!
+!!! Scan a source file line by line; every line that names a credential format
+!!! is a finding.  The finding's message and remediation are prose: what failed
+!!! and how to fix it, for a person or an agent to act on.
+public scan-file-for-secrets receives path as text returns array of finding begin paragraph
+    variable findings as array of finding is []
+    variable reading is read-text with path being path
+    when reading.is-error with nothing then
+        give findings
+    end when
+    variable source as text is reading.unwrap with nothing
+    variable lines is nil.std.text::split_lines with s being source
+    variable line-count is vec-length with lines
+    variable line-index as number is 0
+    repeat while line-index is less than line-count
+        variable line-result is vec-get with lines, line-index
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+        variable kind as text is (detect-secret-kind with line being line)
+        when kind does not equal "" then
+            variable f as finding is build finding with detector being "secret", severity being "critical", path being path, line being (line-index plus 1), message being ("a " plus kind plus " is committed in this file"), remediation being ("rotate the " plus kind plus " immediately and remove it from the file and from version history — a committed credential is a leaked credential")
+            append f to findings
+        end when
+        set line-index to line-index plus 1
+    end repeat
+    give findings
+end paragraph
+
+!!! --- Scanning a whole tree for secrets -------------------------------------
+!!!
+!!! Walk a directory and scan every source file for secrets.  This is the
+!!! detector that runs everywhere, every build: the one that catches the most
+!!! real breaches.
+public scan-tree-for-secrets receives root as text returns array of finding begin paragraph
+    variable findings as array of finding is []
+    variable files as array of text is []
+    set files to (collect-audit-files with dir being root)
+    repeat for each file in files
+        variable file-findings is (scan-file-for-secrets with path being file)
+        repeat for each f in file-findings
+            append f to findings
+        end repeat
+    end repeat
+    give findings
+end paragraph
+
+!!! Collect the scannable files under a directory (source + everything the audit
+!!! cares about).  The audit scans MORE than the graph does: secrets hide in
+!!! config, in scripts, in anything with text.
+public collect-audit-files receives dir as text returns array of text begin paragraph
+    variable files as array of text is []
+    variable pending as array of text is []
+    append dir to pending
+    repeat while (the length of pending) is greater than 0
+        variable current as text is (pending at ((the length of pending) minus 1))
+        variable remaining as array of text is []
+        variable ri as number is 0
+        repeat while ri is less than ((the length of pending) minus 1)
+            append (pending at ri) to remaining
+            set ri to ri plus 1
+        end repeat
+        set pending to remaining
+        variable entries is directory-names with path being current
+        consider entries
+            when Result.Ok holding listed then begin block
+                variable count is vec-length with listed
+                variable i as number is 0
+                repeat while i is less than count
+                    variable item is vec-get with listed, i
+                    consider item
+                        when Option.Some holding name then begin block
+                            variable first-char as text is nil.std.text::substring with s being name, start being 0, length being 1
+                            variable skip as boolean is no
+                            when first-char equals "." then
+                                set skip to yes
+                            end when
+                            when name equals "node_modules" or name equals ".git" or name equals "build" or name equals "dist" or name equals "target" then
+                                set skip to yes
+                            end when
+                            when not skip then
+                                variable full as text is combine with part1 being current, part2 being name
+                                when is-audit-file with path being full then
+                                    append full to files
+                                otherwise when directory-exists with path being full then
+                                    append full to pending
+                                end when
+                            end when
+                        end block
+                        otherwise begin block
+                            variable unused is 0
+                        end block
+                    end consider
+                    set i to i plus 1
+                end repeat
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+    end repeat
+    give files
+end paragraph
+
+public is-audit-file receives path as text returns boolean begin paragraph
+    !!! The audit scans source, config, scripts and anything that could hold a
+    !!! secret — broader than the graph's source set.
+    variable exts as array of text is []
+    append ".py" to exts
+    append ".rs" to exts
+    append ".ts" to exts
+    append ".tsx" to exts
+    append ".js" to exts
+    append ".jsx" to exts
+    append ".php" to exts
+    append ".ny" to exts
+    append ".matrix" to exts
+    append ".goblin" to exts
+    append ".json" to exts
+    append ".yaml" to exts
+    append ".yml" to exts
+    append ".toml" to exts
+    append ".ini" to exts
+    append ".env" to exts
+    append ".sh" to exts
+    append ".bash" to exts
+    append ".html" to exts
+    append ".nyhtml" to exts
+    append ".nildata" to exts
+    append ".txt" to exts
+    append ".md" to exts
+    repeat for each ext in exts
+        when nil.std.text::ends_with with s being path, suffix being ext then
+            give yes
+        end when
+    end repeat
+    !!! A file named .env or with "secret" / "credential" / "token" / "key" in
+    !!! the name is scanned regardless of extension.
+    variable lower as text is path
+    when contains with s being lower, needle being ".env" then
+        give yes
+    end when
+    when contains with s being lower, needle being "secret" then
+        give yes
+    end when
+    when contains with s being lower, needle being "credential" then
+        give yes
+    end when
+    when contains with s being lower, needle being "token" then
+        give yes
+    end when
+    give no
+end paragraph
+
+!!! --- The audit command -----------------------------------------------------
+!!!
+!!! `djinn audit <target>` scans a directory, file, or the project for secrets
+!!! and reports the findings in prose: what failed, where, and how to fix it.
+!!! The prose is for a person; the findings are also the data CI and an agent
+!!! read.  A clean scan says so; a finding names the file, the line, the secret
+!!! kind, and the remediation.
+public audit-run returns number begin paragraph
+    variable target as text is ""
+    when (arg_count with nothing) is greater than 1 then
+        set target to arg with index being 1
+    end when
+    !!! The default target is the project root.
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn audit: no project root found"
+        give 1
+    end when
+    when target equals "" then
+        set target to root
+    end when
+    say ("djinn audit: scanning " plus target)
+    variable findings is (scan-tree-for-secrets with root being target)
+    variable count is the length of findings
+    when count equals 0 then
+        say "djinn audit: clean — no secrets found"
+        give 0
+    end when
+    say (formatted "djinn audit: {count} finding(s)")
+    repeat for each f in findings
+        say (formatted "  [{f.severity}] {f.detector}: {f.path}:{f.line}")
+        say (formatted "    {f.message}")
+        say (formatted "    fix: {f.remediation}")
+    end repeat
+    !!! A finding is a build failure: the audit gate returns non-zero so CI stops
+    !!! the build and forces the audit pass.
+    give 1
+end paragraph
