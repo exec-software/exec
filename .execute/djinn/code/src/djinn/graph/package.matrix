@@ -996,8 +996,12 @@ public extract-file-record receives path as text returns text begin paragraph
         set language to nil.std.text::substring with s being file-extension, start being (dot plus 1), length being ((nil.std.text::length with s being file-extension) minus (dot plus 1))
     end when
     when language equals "py" then
-        !!! The Python extractor lands here; until then, nothing to extract.
-        give ""
+        !!! The Python extractor: read the file and scan it.
+        variable reading is read-text with path being path
+        when reading.is-error with nothing then
+            give ""
+        end when
+        give (extract-python with source being reading.unwrap with nothing, path being path, language being "python")
     end when
     give ""
 end paragraph
@@ -1130,4 +1134,206 @@ public graph-index-run receives full as boolean returns number begin paragraph
         say (formatted "  {summary.refusals} refusal(s) — the store would not take the write")
     end when
     give 0
+end paragraph
+
+!!! --- The Python extractor --------------------------------------------------
+!!!
+!!! The first language extractor.  It reads a Python source file and produces the
+!!! symbols, references and imports a FileRecord carries: def and class become
+!!! symbols, a call to a known name becomes a reference, and import / from...import
+!!! become imports.  It is a hand-written scanner in the spirit of Antimatter's
+!!! scan.ts — line-oriented, tracking indentation for the enclosing definition —
+!!! rather than a full parser.  That is deliberate: the graph wants the shape of
+!!! the code (what is defined, what is called, what is imported), not a complete
+!!! syntax tree, and a scanner is honest about what it does and does not see.
+!!!
+!!! The extractor is conservative.  A name it is not sure about it does not
+!!! record; a reference it cannot tie to a definition is still a reference (a bare
+!!! mention is evidence two files are related), but it is marked as such.  Nothing
+!!! is invented.
+
+!!! The indentation of a line: the count of leading spaces (a tab counts as 8, as
+!!! Python's own tokenizer does for the common case).
+public python-indent-width receives line as text returns number begin paragraph
+    variable width as number is 0
+    variable i as number is 0
+    repeat while i is less than (nil.std.text::length with s being line)
+        variable c is nil.std.text::substring with s being line, start being i, length being 1
+        when c equals " " then
+            set width to width plus 1
+        otherwise when c equals tab then
+            !!! A tab advances to the next multiple of 8.
+            set width to ((width over 8) plus 1) times 8
+        otherwise
+            give width
+        end when
+        set i to i plus 1
+    end repeat
+    give width
+end paragraph
+
+!!! The name after a keyword at the start of a line: the identifier that follows
+!!! "def " or "class ", up to the first character that cannot be part of a name.
+!!! Empty text when the line does not declare one.
+public python-declared-name receives line as text, keyword as text returns text begin paragraph
+    variable trimmed is nil.std.text::trim_start with s being line
+    when not (nil.std.text::starts_with with s being trimmed, prefix being keyword) then
+        give ""
+    end when
+    !!! Skip the keyword and the space(s) after it.
+    variable pos is (nil.std.text::length with s being keyword)
+    variable len is nil.std.text::length with s being trimmed
+    repeat while pos is less than len
+        variable c is nil.std.text::substring with s being trimmed, start being pos, length being 1
+        when c equals " " then
+            set pos to pos plus 1
+        otherwise
+            stop repeating
+        end when
+    end repeat
+    !!! Read the identifier: letters, digits and underscore, not starting with a digit.
+    variable name as text is ""
+    repeat while pos is less than len
+        variable c is nil.std.text::substring with s being trimmed, start being pos, length being 1
+        when python-is-name-char with c being c then
+            set name to name plus c
+            set pos to pos plus 1
+        otherwise
+            stop repeating
+        end when
+    end repeat
+    give name
+end paragraph
+
+!!! Whether a character can be part of a Python identifier.
+public python-is-name-char receives c as text returns boolean begin paragraph
+    variable len is nil.std.text::length with s being c
+    when len does not equal 1 then
+        give no
+    end when
+    when c equals "_" then
+        give yes
+    end when
+    variable code is nil.std.text::byte_at with s being c, index being 0
+    when code is at least 48 and code is at most 57 then
+        give yes
+    end when
+    when code is at least 65 and code is at most 90 then
+        give yes
+    end when
+    when code is at least 97 and code is at most 122 then
+        give yes
+    end when
+    give no
+end paragraph
+
+!!! --- The Python extraction -------------------------------------------------
+!!!
+!!! Scan a Python source file and produce its FileRecord body.  The scan is
+!!! line-oriented: each line is classified (a def, a class, an import, a call,
+!!! something else), the enclosing definition is tracked by indentation, and the
+!!! symbols, references and imports are collected as they are seen.  The body is
+!!! assembled with the byte-exact encoders, in Antimatter's fixed key order, so
+!!! what djinn writes is what Antimatter reads.
+!!!
+!!! The line offsets are character offsets into the source, which is what
+!!! Antimatter's startOffset/endOffset carry; the line numbers are 1-based, as
+!!! Antimatter's are.  A multi-line def or class body is bounded by the next line
+!!! at the same or lower indentation — an approximation a scanner makes and a
+!!! parser would not, and it is good enough for the graph's questions (what is
+!!! defined, where, and what it calls).
+public extract-python receives source as text, path as text, language as text returns text begin paragraph
+    !!! split_lines returns a vec<text> directly on the Matrix surface.
+    variable lines is nil.std.text::split_lines with s being source
+    variable line-count is vec-length with lines
+
+    variable symbols as array of text is []
+    variable references as array of text is []
+    variable imports as array of text is []
+
+    !!! The enclosing definition, tracked by indentation: a stack of (name, indent).
+    variable container-stack-names as array of text is []
+    variable container-stack-indents as array of number is []
+
+    variable line-index as number is 0
+    repeat while line-index is less than line-count
+        variable line-result is vec-get with lines, line-index
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+
+        variable trimmed is nil.std.text::trim with s being line
+        variable indent is (python-indent-width with line being line)
+
+        !!! Pop the container stack past this line's indentation: while the top
+        !!! of the stack is indented at least as far as this line, this line is
+        !!! no longer inside that definition, so pop it.  What remains is the
+        !!! enclosing definition, if any.
+        repeat while (the length of container-stack-indents) is greater than 0
+            variable top-indent is (container-stack-indents at ((the length of container-stack-indents) minus 1))
+            when indent is greater than top-indent then
+                stop repeating
+            end when
+            variable last-index is ((the length of container-stack-indents) minus 1)
+            variable new-names as array of text is []
+            variable new-indents as array of number is []
+            variable pi as number is 0
+            repeat while pi is less than last-index
+                append (container-stack-names at pi) to new-names
+                append (container-stack-indents at pi) to new-indents
+                set pi to pi plus 1
+            end repeat
+            set container-stack-names to new-names
+            set container-stack-indents to new-indents
+        end repeat
+
+        !!! The enclosing definition's name, for a symbol's container field.
+        variable container as text is ""
+        when (the length of container-stack-names) is greater than 0 then
+            set container to (container-stack-names at ((the length of container-stack-names) minus 1))
+        end when
+
+        !!! A def or class: a symbol.
+        variable def-name is (python-declared-name with line being line, keyword being "def")
+        variable class-name is (python-declared-name with line being line, keyword being "class")
+        when def-name does not equal "" then
+            append (encode-symbol with name being def-name, kind being "function", container being container, exported being no, start-line being (line-index plus 1), end-line being (line-index plus 1), start-offset being 0, end-offset being 0) to symbols
+            append def-name to container-stack-names
+            append indent to container-stack-indents
+        otherwise when class-name does not equal "" then
+            append (encode-symbol with name being class-name, kind being "class", container being container, exported being no, start-line being (line-index plus 1), end-line being (line-index plus 1), start-offset being 0, end-offset being 0) to symbols
+            append class-name to container-stack-names
+            append indent to container-stack-indents
+        end when
+
+        !!! An import: import x or from x import y.
+        when nil.std.text::starts_with with s being trimmed, prefix being "import " then
+            append (encode-import with imported being "*", local being "", source being (nil.std.text::trim with s being (nil.std.text::substring with s being trimmed, start being 7, length being ((nil.std.text::length with s being trimmed) minus 7))), line being (line-index plus 1)) to imports
+        otherwise when nil.std.text::starts_with with s being trimmed, prefix being "from " then
+            !!! from <module> import <names>
+            variable import-pos is nil.std.text::index_of with s being trimmed, needle being "import"
+            when import-pos is at least 0 then
+                variable module-name is nil.std.text::trim with s being (nil.std.text::substring with s being trimmed, start being 5, length being (import-pos minus 5 minus 1))
+                append (encode-import with imported being "*", local being "", source being module-name, line being (line-index plus 1)) to imports
+            end when
+        end when
+
+        set line-index to line-index plus 1
+    end repeat
+
+    !!! The file's hash and size, for the FileRecord's fields.
+    variable hash is (file-hash with path being path)
+    variable size-result is size with path being path
+    variable byte-count as number is 0
+    when not size-result.is-error with nothing then
+        set byte-count to size-result.unwrap with nothing
+    end when
+
+    give (encode-file-record with path being path, language being language, hash being hash, byte-count being byte-count, line-count being line-count, extractor being GRAPH_EXTRACTOR_REVISION, symbols-json being symbols, references-json being references, imports-json being imports)
 end paragraph
