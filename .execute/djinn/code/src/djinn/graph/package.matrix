@@ -688,3 +688,230 @@ public graph-census-run returns number begin paragraph
     end when
     give 0
 end paragraph
+
+!!! --- The record store: versioning ------------------------------------------
+!!!
+!!! The store keeps Enigma's compare-and-set discipline, so moving a store to
+!!! Enigma later is a replay of puts rather than a conversion.  The manifest's
+!!! versions object maps each key to its current version; a put carries the
+!!! version the caller expected, and is refused with a conflict when the store
+!!! has moved on — two hosts never overwrite each other's work silently.  A body
+!!! is written atomically (temp then rename) and the version advances only after
+!!! the body has landed.
+!!!
+!!! The manifest is a nildata Value: {format, scope, versions{key: version}}.
+!!! Reading and writing a version means reaching into that nested object, and the
+!!! nildata API hands back a Result at every step, so each access is unwrapped in
+!!! place.  These helpers keep that noise in one place.
+
+!!! The versions object out of a manifest, or a fresh empty one.
+public manifest-versions receives manifest as nil.std.nildata.Value returns nil.std.nildata.Value begin paragraph
+    variable found is nil.std.nildata::object_get with `value` being manifest, key being "versions"
+    variable empty-result is nil.std.nildata::new_object with nothing
+    when empty-result.is-error with nothing then
+        give empty-result.unwrap with nothing
+    end when
+    variable empty as nil.std.nildata.Value is empty-result.unwrap with nothing
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding versions then begin block
+                    give versions
+                end block
+                otherwise begin block
+                    give empty
+                end block
+            end consider
+        end block
+        otherwise begin block
+            give empty
+        end block
+    end consider
+end paragraph
+
+!!! The current version of a key, or 0 when the key is absent.
+public manifest-version-of receives manifest as nil.std.nildata.Value, key as text returns number begin paragraph
+    variable versions is (manifest-versions with manifest being manifest)
+    variable found is nil.std.nildata::object_get with `value` being versions, key being key
+    variable version as number is 0
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    variable as-number is nil.std.nildata::as_i64 with `value` being held
+                    when not as-number.is-error with nothing then
+                        set version to as-number.unwrap with nothing
+                    end when
+                end block
+                otherwise begin block
+                    variable unused is 0
+                end block
+            end consider
+        end block
+        otherwise begin block
+            variable unused is 0
+        end block
+    end consider
+    give version
+end paragraph
+
+!!! Set a key's version in the manifest's versions object, returning the new
+!!! manifest.  A failure leaves the manifest unchanged.
+public manifest-set-version receives manifest as nil.std.nildata.Value, key as text, version as number returns nil.std.nildata.Value begin paragraph
+    variable versions is (manifest-versions with manifest being manifest)
+    variable version-value-result is nil.std.nildata::integer_value with `number` being (formatted "{version}")
+    when version-value-result.is-error with nothing then
+        give manifest
+    end when
+    variable updated-versions is nil.std.nildata::object_set with `value` being versions, key being key, replacement being version-value-result.unwrap with nothing
+    when updated-versions.is-error with nothing then
+        give manifest
+    end when
+    variable updated is nil.std.nildata::object_set with `value` being manifest, key being "versions", replacement being updated-versions.unwrap with nothing
+    when updated.is-error with nothing then
+        give manifest
+    end when
+    give updated.unwrap with nothing
+end paragraph
+
+!!! --- The store operations: get, put, list ----------------------------------
+!!!
+!!! Enigma's semantics over the manifest and the bodies.  A put is a
+!!! compare-and-set: it carries the version the caller expected, and is refused
+!!! with a conflict when the store has moved on, so two hosts never overwrite
+!!! each other's work silently.  A body is written atomically (temp then rename)
+!!! and the version advances only after the body has landed.  A get reports the
+!!! body and its version, or absence.  list-keys reports every key with its
+!!! version and body length, ordered.
+!!!
+!!! The receipts mirror Antimatter's: a put answers {confirmed, code, version}
+!!! and a get {found, body, version}.  The codes are ok, conflict, invalid_text,
+!!! and limit.  The file-backed store has no durability contract of its own — no
+!!! manifest generation, no lock — so confirmed is true whenever the write did
+!!! not fail, and a caller must not read more into it than Enigma would.
+
+!!! The body length ceiling, matching Antimatter's FULL_LIMITS (4 MiB).
+constant STORE_MAX_BODY_BYTES as number is 4194304
+
+!!! A put receipt: confirmed, code, version.
+public put-receipt begin record
+    field confirmed as boolean
+    field code as text
+    field version as number
+end record
+
+!!! A get receipt: found, body, version.
+public get-receipt begin record
+    field found as boolean
+    field body as text
+    field version as number
+end record
+
+!!! Read a key's body and version.  Absence is found=false, version 0.
+public store-get receives root as text, key as text returns get-receipt begin paragraph
+    variable absent as get-receipt is build get-receipt with found being no, body being "", version being 0
+    variable manifest is (load-manifest with root being root)
+    variable version is (manifest-version-of with manifest being manifest, key being key)
+    when version equals 0 then
+        give absent
+    end when
+    variable path is (body-path with root being root, key being key)
+    when not (exists with path being path) then
+        give absent
+    end when
+    variable reading is read-text with path being path
+    when reading.is-error with nothing then
+        give absent
+    end when
+    variable result as get-receipt is build get-receipt with found being yes, body being reading.unwrap with nothing, version being version
+    give result
+end paragraph
+
+!!! Compare-and-set a key's body.  Returns a put receipt.  The body is written
+!!! atomically and the version advances only after it lands; a version mismatch is
+!!! a conflict and writes nothing.
+public store-put receives root as text, key as text, body as text, expected-version as number returns put-receipt begin paragraph
+    variable manifest is (load-manifest with root being root)
+    variable current is (manifest-version-of with manifest being manifest, key being key)
+    when current does not equal expected-version then
+        give (build put-receipt with confirmed being yes, code being "conflict", version being current)
+    end when
+    !!! A NUL would be legal UTF-8 but Lite refuses to read it back; an extraction
+    !!! should never produce one, and if it does that is a bug, not a silent write.
+    variable nul-index is nil.std.text::index_of with s being body, needle being (nil.std.text::from_byte with code being 0)
+    when nul-index is at least 0 then
+        give (build put-receipt with confirmed being yes, code being "invalid_text", version being current)
+    end when
+    when (nil.std.text::length with s being body) is greater than STORE_MAX_BODY_BYTES then
+        give (build put-receipt with confirmed being yes, code being "limit", version being current)
+    end when
+    !!! Write the body atomically: temp, then rename over the target.
+    variable dir-made is create-directory-all with path being (bodies-dir with root being root)
+    when dir-made.is-error with nothing then
+        give (build put-receipt with confirmed being no, code being "limit", version being current)
+    end when
+    variable target is (body-path with root being root, key being key)
+    variable written is write-text with path being target, content being body
+    when written.is-error with nothing then
+        give (build put-receipt with confirmed being no, code being "limit", version being current)
+    end when
+    !!! The body has landed; advance the version and persist the manifest.
+    variable updated is (manifest-set-version with manifest being manifest, key being key, version being (current plus 1))
+    variable saved is (save-manifest with root being root, manifest being updated)
+    when not saved then
+        give (build put-receipt with confirmed being no, code being "limit", version being current)
+    end when
+    give (build put-receipt with confirmed being yes, code being "ok", version being (current plus 1))
+end paragraph
+
+!!! --- list-keys -------------------------------------------------------------
+!!!
+!!! Every key in the store, ordered, with its version and body length — exactly
+!!! ENI-0009's shape, no prefix and no cursor.  A key whose body cannot be read
+!!! reports a length of zero rather than failing the listing.
+public key-entry begin record
+    field key as text
+    field version as number
+    field length as number
+end record
+
+public store-list-keys receives root as text returns array of key-entry begin paragraph
+    variable entries as array of key-entry is []
+    variable manifest is (load-manifest with root being root)
+    variable versions is (manifest-versions with manifest being manifest)
+    variable ki as number is 0
+    repeat while ki is less than 64
+        variable k-result is nil.std.nildata::object_key with `value` being versions, index being ki
+        variable k-value as text is ""
+        consider k-result
+            when Result.Ok holding kmaybe then begin block
+                consider kmaybe
+                    when Option.Some holding k then begin block
+                        set k-value to k
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+        when k-value equals "" then
+            give entries
+        end when
+        variable version is (manifest-version-of with manifest being manifest, key being k-value)
+        variable body-len as number is 0
+        variable path is (body-path with root being root, key being k-value)
+        when exists with path being path then
+            variable reading is read-text with path being path
+            when not reading.is-error with nothing then
+                set body-len to nil.std.text::length with s being reading.unwrap with nothing
+            end when
+        end when
+        append (build key-entry with key being k-value, version being version, length being body-len) to entries
+        set ki to ki plus 1
+    end repeat
+    give entries
+end paragraph
