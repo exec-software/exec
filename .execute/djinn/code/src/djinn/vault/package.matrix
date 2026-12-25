@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.vault — the sealed store: encrypted files and directories at rest.
 !!!
 !!! `djinn seal` seals a file or directory into the vault; `djinn vault`
@@ -24,7 +26,7 @@
 !!! stays in verified Ny.  A function reports failure by returning the empty
 !!! text or false.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.vault
 

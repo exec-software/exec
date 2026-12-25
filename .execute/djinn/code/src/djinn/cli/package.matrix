@@ -1,7 +1,7 @@
 !!! djinn.cli — help and error output.  The face of the CLI, kept apart
 !!! from the core so both surfaces can share the core untouched.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.cli
 

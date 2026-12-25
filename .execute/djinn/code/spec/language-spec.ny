@@ -1,3 +1,5 @@
+# Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 # =============================================================================
 # Ny language specification — every feature of the Ny language, exercised.
 # =============================================================================
@@ -11,7 +13,6 @@
 # this file does not provide).
 #
 # It is organised by feature area, each marked so a reader (or a tool) can find
-# what it covers.  Copyright MMVIII - MMXXVI Execute Software.
 # =============================================================================
 
 module spec.language

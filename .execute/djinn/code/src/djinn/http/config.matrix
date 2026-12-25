@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.http.config — the dashboard's settings, from nildata.
 !!!
 !!! nildata rather than JSON or a format of our own, because it is the house
@@ -11,7 +13,7 @@
 !!! plainly, because starting while silently ignoring a file somebody wrote is
 !!! worse than either refusing or obeying.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.http.config
 

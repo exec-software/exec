@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.seal — the warehouse key unlock layer (ADR 0005).
 !!!
 !!! The warehouse root key lives in the vault, wrapped by a passphrase.  This
@@ -22,7 +24,7 @@
 !!! chacha20-poly1305-*-hex); the byte-level work stays in verified Ny.  A
 !!! function reports failure by returning the empty text.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.seal
 

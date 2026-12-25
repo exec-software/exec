@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.graph — the project code graph (SpannerCG's workflow, our own tooling).
 !!!
 !!! The graph is not ours to invent.  Antimatter's code graph already writes
@@ -24,7 +26,7 @@
 !!! What this module lays down is the store and the record model the extraction
 !!! writes into, plus the census and the query surface (explore) that read it.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.graph
 

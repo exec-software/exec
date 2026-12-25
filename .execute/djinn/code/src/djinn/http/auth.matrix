@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.http.auth — the shared-password gate.
 !!!
 !!! The dashboard never stores the password.  It stores a salt, a round count
@@ -24,7 +26,7 @@
 !!! below enforces it: a short password is refused outright instead of being
 !!! stretched and quietly trusted.  150 rounds would not save one.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.http.auth
 

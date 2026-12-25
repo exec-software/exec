@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.doc.markdown — a small, deliberate Markdown renderer for project docs.
 !!!
 !!! It covers the constructs the corp documents actually use: headings, fenced
@@ -6,7 +8,7 @@
 !!! because the docs tree is trusted source; every text value taken from a
 !!! document is escaped for its HTML context.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.doc.markdown
 

@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.http.dashboard — the dashboard application.
 !!!
 !!! The GUI face of the same core the CLI drives.  The CLI is for CI, agents
@@ -15,7 +17,7 @@
 !!! on each route: a route added later is protected by default, which is the
 !!! way round that survives somebody being in a hurry.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.http.dashboard
 

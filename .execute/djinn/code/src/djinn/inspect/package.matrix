@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.inspect — check this project against the hoard.
 !!!
 !!! The hoard is the gospel; a project conforms to it or is a deviation.
@@ -7,7 +9,7 @@
 !!!
 !!! Exit codes: 0 conforming, 2 deviations found, 3 hoard missing.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.inspect
 
@@ -16,6 +18,7 @@ read everything from nil.std.io
 read everything from nil.std.text
 read everything from nil.std.collections
 read everything from djinn.paths
+read djinn.graph
 
 !!! One deviation.  Kept as a record so the report and the --json output
 !!! read from the same shape.
@@ -143,6 +146,51 @@ public check-copyright receives root as text, found as array of text returns arr
     give found
 end paragraph
 
+!!! Every source file carries the Execute copyright header with the (C) mark,
+!!! per the hoard's copyright profile.  A file missing the mark — or carrying the
+!!! older mark-less form — is a deviation: while copyright enforcement is on, it
+!!! is a build failure.  The mark-less form is named separately so the report says
+!!! exactly what is wrong and how to fix it.
+public check-source-copyright receives root as text, found as array of text returns array of text begin paragraph
+    variable code-dir as text is combine with part1 being (area-path with root being root, area being "djinn"), part2 being "code"
+    when not (directory-exists with path being code-dir) then
+        give found
+    end when
+    variable all-files as array of text is []
+    set all-files to (census-walk with root being code-dir, max-file-bytes being 4194304, collected being all-files)
+    repeat for each file in all-files
+        variable is-source as boolean is no
+        when nil.std.text::ends_with with s being file, suffix being ".ny" then
+            set is-source to yes
+        end when
+        when nil.std.text::ends_with with s being file, suffix being ".matrix" then
+            set is-source to yes
+        end when
+        when is-source then
+            variable reading is read-text with path being file
+            when not reading.is-error with nothing then
+                variable body as text is reading.unwrap with nothing
+                !!! The header must be in the first lines (a comment block near the top).
+                variable body-len as number is nil.std.text::length with s being body
+                variable head-len as number is 400
+                when body-len is less than 400 then
+                    set head-len to body-len
+                end when
+                variable head as text is nil.std.text::substring with s being body, start being 0, length being head-len
+                when not (contains with s being head, needle being "Copyright (C) MMVIII") then
+                    !!! Distinguish the mark-less older form so the report is precise.
+                    when contains with s being head, needle being "Copyright MMVIII" then
+                        append (deviation with area being "copyright", problem being file plus " carries the mark-less copyright; the (C) mark is required") to found
+                    otherwise
+                        append (deviation with area being "copyright", problem being file plus " is missing the Execute copyright header") to found
+                    end when
+                end when
+            end when
+        end when
+    end repeat
+    give found
+end paragraph
+
 !!! The warehouse must exist and hold no plaintext database.  A .json or
 !!! unsealed store in the warehouse is a finding, not a style preference.
 public check-warehouse receives root as text, found as array of text returns array of text begin paragraph
@@ -199,6 +247,7 @@ public inspect-run returns number begin paragraph
     set found to check-corp-docs with root being root, found being found
     set found to check-lowercase-names with root being root, found being found
     set found to check-copyright with root being root, found being found
+    set found to check-source-copyright with root being root, found being found
     set found to check-warehouse with root being root, found being found
 
     variable count as number is the length of found

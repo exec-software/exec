@@ -103,5 +103,5 @@ Every source file carries it, from
 `standards/profiles/copyright.nildata`:
 
 ```
-Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 ```

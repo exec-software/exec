@@ -4,7 +4,7 @@
 !!! hardcodes a layout path; they all ask djinn.paths.  When the layout
 !!! changes, it changes here and nowhere else.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.paths
 

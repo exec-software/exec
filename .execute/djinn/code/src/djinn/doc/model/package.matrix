@@ -5,7 +5,7 @@
 !!! `djinn doc check` reads both; a source that moved or a rendered file that
 !!! rotted is a deviation, not a silent stale page.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.doc.model
 

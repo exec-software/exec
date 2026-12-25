@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.build — the project build and management surface.
 !!!
 !!! The CI dashboard's workhorse begins here: djinn builds, checks, tests, runs
@@ -13,7 +15,7 @@
 !!! failure rule the hoard insists on: name the missing step and exit non-zero,
 !!! never print "ready" and then point at a tool that does not exist.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.build
 

@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn-dash — the dashboard server.
 !!!
 !!! A second entry point beside `djinn.an` rather than a subcommand on it, for
@@ -12,7 +14,7 @@
 !!! reachable from a network, so the default is the safe one and widening it
 !!! is a deliberate edit to djinn-http/dashboard.nildata.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.dashboard.main
 

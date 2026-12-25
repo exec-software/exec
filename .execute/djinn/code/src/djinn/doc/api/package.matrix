@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.doc.api — read public declarations and their `@doc` notes from source.
 !!!
 !!! This is the documentation analyzer component.  It reads the source lines
@@ -8,7 +10,7 @@
 !!! (`use nil N` / `nil N`, default 1), and attaches `@doc(...)` or
 !!! `note doc ...` annotations to the declaration that follows them.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.doc.api
 

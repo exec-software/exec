@@ -1,3 +1,5 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+
 !!! djinn.warehouse — the at-rest encryption layer over the Enigma shards.
 !!!
 !!! The Enigma databases live under djinn-runtime/warehouse/.  Their shard names
@@ -32,7 +34,7 @@
 !!! through the hex interfaces nil.std.security provides, and the crypto stays
 !!! in verified Ny.  A function reports failure by returning the empty text.
 !!!
-!!! Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 
 book djinn.warehouse
 
