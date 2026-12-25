@@ -20,6 +20,7 @@ read djinn.warehouse
 read djinn.graph
 read djinn.doc.site
 read djinn.build
+read djinn.refactor
 
 main returns number begin paragraph
     variable command as text is ""
@@ -70,6 +71,9 @@ main returns number begin paragraph
     when command equals "build" or command equals "test" or command equals "check" or command equals "run" or command equals "clean" then
         set outcome to "build"
     end when
+    when command equals "refactor" then
+        set outcome to "refactor"
+    end when
 
     variable result as number is 0
     switch outcome
@@ -118,6 +122,8 @@ main returns number begin paragraph
             set result to doc-run with nothing
         case "build" then
             set result to build-command-run with nothing
+        case "refactor" then
+            set result to refactor-run with nothing
             stop switching
         otherwise
             evaluate cli-unknown with name being command

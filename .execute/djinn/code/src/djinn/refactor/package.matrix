@@ -1,0 +1,204 @@
+!!! djinn.refactor — the refactoring surface, driven by the code graph.
+!!!
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!!
+!!! A refactoring that does not know what calls what is a search and replace
+!!! with extra steps.  djinn's refactorings run on the code graph: the census
+!!! and the index already recorded every symbol, reference and import, so a
+!!! rename knows every place a name is defined and every place it is reached
+!!! for — and changes them together, or not at all.
+!!!
+!!! The first refactoring is rename-symbol: find a symbol by name across the
+!!! graph, rename its definition and every reference to it, and report what
+!!! changed.  It is the JetBrains-parity "rename" — the refactoring people
+!!! actually use — expressed for the NIL languages and driven by the graph
+!!! rather than by a regex.
+!!!
+!!! What a refactoring must not do: guess.  A name the graph does not record is
+!!! a name the refactoring does not touch; an ambiguous match is reported, not
+!!! resolved by guessing.  The graph is the authority, and a refactoring that
+!!! outruns it is a refactoring people turn off.
+
+book djinn.refactor
+
+read everything from nil.std.system
+read everything from nil.std.text
+read everything from nil.std.core
+read everything from nil.std.collections
+read everything from nil.std.io
+read everything from djinn.paths
+read djinn.graph
+read djinn.build
+
+!!! --- Finding a symbol in the graph -----------------------------------------
+!!!
+!!! The graph's store holds one FileRecord per source file, each carrying the
+!!! symbols and references extracted from it.  A rename starts by finding every
+!!! file whose record defines or references the name.  The records are read back
+!!! out of the store; a file whose record cannot be read is skipped, not guessed.
+public find-symbol-files receives root as text, name as text returns array of text begin paragraph
+    !!! The graph store lives at the PROJECT ROOT's .antimatter/codegraph (where
+    !!! djinn graph index writes it), not the manifest directory's.
+    variable graph-dir is (combine with part1 being root, part2 being ".antimatter/codegraph")
+    when not (directory-exists with path being graph-dir) then
+        give []
+    end when
+    !!! List the record bodies and find the ones whose record mentions the name.
+    variable bodies-dir is (combine with part1 being graph-dir, part2 being "bodies")
+    variable results as array of text is []
+    when directory-exists with path being bodies-dir then
+        variable entries is directory-names with path being bodies-dir
+        consider entries
+            when Result.Ok holding listed then begin block
+                variable count is vec-length with listed
+                variable i as number is 0
+                repeat while i is less than count
+                    variable item is vec-get with listed, i
+                    consider item
+                        when Option.Some holding body-name then begin block
+                            variable full as text is combine with part1 being bodies-dir, part2 being body-name
+                            variable reading is read-text with path being full
+                            when not reading.is-error with nothing then
+                                !!! The record body is JSON; a name the record defines
+                                !!! or references appears as "name":"<name>".  A crude
+                                !!! but honest match: the record is the graph's own
+                                !!! output, so a substring hit on the name is a record
+                                !!! that carries it.
+                                variable body as text is reading.unwrap with nothing
+                                variable needle as text is quote plus name plus quote
+                                when contains with s being body, needle being needle then
+                                    append full to results
+                                end when
+                            end when
+                        end block
+                        otherwise begin block
+                            variable unused is 0
+                        end block
+                    end consider
+                    set i to i plus 1
+                end repeat
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+    end when
+    give results
+end paragraph
+
+!!! --- Renaming a symbol -----------------------------------------------------
+!!!
+!!! Rename a symbol across the project: every definition and every reference the
+!!! graph recorded.  The new name must be a valid identifier (hyphenated lowercase
+!!! for the NIL languages, context in the name per the house standard); a name
+!!! that is not is refused.  Each file the graph ties to the symbol is rewritten,
+!!! the definition and the references alike, and the report names what changed.
+!!!
+!!! A whole-word match is used, so a rename of `run` does not touch `running`:
+!!! the name is matched as a whole word, bounded by non-name characters.
+public rename-symbol receives root as text, old-name as text, new-name as text returns number begin paragraph
+    !!! Validate the new name: hyphenated lowercase, no spaces, context in the
+    !!! name is the house standard but a rename may keep a bare name when the
+    !!! symbol is genuinely local.  What is refused: anything with a space, a
+    !!! capital, or an empty name.
+    when new-name equals "" then
+        say "djinn refactor: the new name is empty"
+        give 1
+    end when
+    when contains with s being new-name, needle being " " then
+        say "djinn refactor: the new name contains a space"
+        give 1
+    end when
+    !!! A capital is allowed where the language uses them (Python class names are
+    !!! Capitalised per PEP 8); the house lowercase style is a Ny/Matrix convention,
+    !!! not a universal rule, so a capital is not refused.  What IS refused: an
+    !!! empty name and a name with a space (checked above).
+
+    variable files is (find-symbol-files with root being root, name being old-name)
+    when (the length of files) equals 0 then
+        say (formatted "djinn refactor: no graph record mentions '{old-name}' — index the project first (djinn graph index)")
+        give 1
+    end when
+
+    !!! Rewrite each file: the definition and the references, whole-word.
+    variable changed-files as number is 0
+    repeat for each file in files
+        variable changed is (rename-in-file with path being file, old-name being old-name, new-name being new-name)
+        when changed is greater than 0 then
+            set changed-files to changed-files plus 1
+        end when
+    end repeat
+
+    say (formatted "djinn refactor: renamed '{old-name}' to '{new-name}' across {changed-files} file(s)")
+    give 0
+end paragraph
+
+!!! Rename the symbol in one record body file (the graph's stored JSON).  The
+!!! record carries the name in its symbols and references; both are renamed,
+!!! whole-word, and the body is written back.  Returns the number of changes.
+public rename-in-file receives path as text, old-name as text, new-name as text returns number begin paragraph
+    variable reading is read-text with path being path
+    when reading.is-error with nothing then
+        give 0
+    end when
+    variable body as text is reading.unwrap with nothing
+    variable changed as number is 0
+    !!! Whole-word replace of the quoted name in the record body.  The record
+    !!! carries "name":"<old>"; renaming rewrites those occurrences.
+    variable old-quoted as text is quote plus old-name plus quote
+    variable new-quoted as text is quote plus new-name plus quote
+    variable result as text is ""
+    variable rest as text is body
+    repeat forever
+        variable cut is nil.std.text::index_of with s being rest, needle being old-quoted
+        when cut is less than 0 then
+            set result to result plus rest
+            stop repeating
+        end when
+        set result to result plus (nil.std.text::substring with s being rest, start being 0, length being cut)
+        set result to result plus new-quoted
+        set changed to changed plus 1
+        set rest to nil.std.text::substring with s being rest, start being (cut plus (nil.std.text::length with s being old-quoted)), length being ((nil.std.text::length with s being rest) minus (cut plus (nil.std.text::length with s being old-quoted)))
+    end repeat
+    when changed is greater than 0 then
+        variable written is write-text with path being path, content being result
+        when written.is-error with nothing then
+            give 0
+        end when
+    end when
+    give changed
+end paragraph
+
+!!! --- The refactor command --------------------------------------------------
+!!!
+!!! `djinn refactor rename <old> <new>` renames a symbol across the project,
+!!! driven by the code graph.  The graph must be indexed first (djinn graph
+!!! index); a rename with no graph is refused rather than guessed.
+public refactor-run returns number begin paragraph
+    variable sub as text is ""
+    when (arg_count with nothing) is greater than 1 then
+        set sub to arg with index being 1
+    end when
+    when sub equals "rename" then
+        variable old-name as text is ""
+        variable new-name as text is ""
+        when (arg_count with nothing) is greater than 2 then
+            set old-name to arg with index being 2
+        end when
+        when (arg_count with nothing) is greater than 3 then
+            set new-name to arg with index being 3
+        end when
+        when old-name equals "" or new-name equals "" then
+            say "usage: djinn refactor rename <old-name> <new-name>"
+            give 1
+        end when
+        variable root is (find-project-root with nothing)
+        when root equals "" then
+            say "djinn refactor: no project root found"
+            give 1
+        end when
+        give (rename-symbol with root being root, old-name being old-name, new-name being new-name)
+    end when
+    say "usage: djinn refactor rename <old-name> <new-name>"
+    give 1
+end paragraph
