@@ -204,7 +204,13 @@ public graph-run returns number begin paragraph
     when sub equals "census" then
         give (graph-census-run with nothing)
     end when
-    say "usage: djinn graph <status|census> "
+    when sub equals "index" then
+        give (graph-index-run with full being yes)
+    end when
+    when sub equals "sync" then
+        give (graph-index-run with full being no)
+    end when
+    say "usage: djinn graph <status|census|index|sync> "
     say "       status reports the code graph store for the project;"
     say "       census, index, sync and explore build out the extraction and query surface."
     give 1
@@ -914,4 +920,214 @@ public store-list-keys receives root as text returns array of key-entry begin pa
         set ki to ki plus 1
     end repeat
     give entries
+end paragraph
+
+!!! --- The index and sync workflow -------------------------------------------
+!!!
+!!! The workflow that brings the index level with the working tree, in the same
+!!! shape Antimatter's refresh runs: census the tree, decide what changed, extract
+!!! each changed file into a FileRecord, and write it with a compare-and-set
+!!! against the version the store reports.  A store refusal is counted and
+!!! reported, not thrown — a store that is full or unreachable must not take the
+!!! workflow down with it.
+!!!
+!!! The extractor is a hook.  Turning a source file into symbols, references and
+!!! imports is language work, and the languages land one at a time; the workflow
+!!! calls an extractor per file and assembles the FileRecord around whatever it
+!!! returns.  Until a language extractor exists, the hook reports that there is
+!!! nothing to extract, and the workflow still runs end to end — the census, the
+!!! change detection, the store write, and the summary are all real.
+!!!
+!!! The change trigger is the file's hash, the re-index trigger of record (the
+!!! same one Antimatter's FileRecord.hash carries).  A file whose hash matches
+!!! what the store holds is left alone; a changed or new file is extracted and
+!!! written.  Size and mtime are a fast pre-filter, but the hash is the authority.
+
+!!! The result of one index or sync run.
+public index-summary begin record
+    field files as number
+    field scanned as number
+    field written as number
+    field unchanged as number
+    field conflicts as number
+    field refusals as number
+end record
+
+!!! Whether a path is a source file the graph indexes.  The extensions are the
+!!! languages djinn extracts; a declaration file (.d.ts) is not source.  This is
+!!! the SOURCE filter, per language as the extractors land.
+public is-source-path receives path as text returns boolean begin paragraph
+    !!! Strip the directory and look at the extension.
+    variable slash is nil.std.text::last-index-of with s being path, needle being "/"
+    variable name as text is path
+    when slash is at least 0 then
+        set name to nil.std.text::substring with s being path, start being (slash plus 1), length being ((nil.std.text::length with s being path) minus (slash plus 1))
+    end when
+    !!! A declaration file is not source.
+    when nil.std.text::ends_with with s being name, suffix being ".d.ts" then
+        give no
+    end when
+    !!! The languages djinn extracts.  Python first; more land with their extractors.
+    when nil.std.text::ends_with with s being name, suffix being ".py" then
+        give yes
+    end when
+    give no
+end paragraph
+
+!!! Extract one source file into a FileRecord body, or empty text when there is
+!!! nothing to extract (no extractor for its language yet).  This is the hook the
+!!! language extractors fill in; the workflow calls it per file.
+public extract-file-record receives path as text returns text begin paragraph
+    !!! The extractor hook.  A language extractor turns the file's bytes into the
+    !!! symbols, references and imports a FileRecord carries, and this assembles
+    !!! the body in Antimatter's fixed key order.  Until a language extractor
+    !!! exists, there is nothing to extract and the body is empty.
+    variable file-extension as text is ""
+    variable slash is nil.std.text::last-index-of with s being path, needle being "/"
+    when slash is at least 0 then
+        set file-extension to nil.std.text::substring with s being path, start being (slash plus 1), length being ((nil.std.text::length with s being path) minus (slash plus 1))
+    otherwise
+        set file-extension to path
+    end when
+    !!! No extractor yet: the dot in the name is the whole extension here.
+    variable dot is nil.std.text::last-index-of with s being file-extension, needle being "."
+    variable language as text is ""
+    when dot is at least 0 then
+        set language to nil.std.text::substring with s being file-extension, start being (dot plus 1), length being ((nil.std.text::length with s being file-extension) minus (dot plus 1))
+    end when
+    when language equals "py" then
+        !!! The Python extractor lands here; until then, nothing to extract.
+        give ""
+    end when
+    give ""
+end paragraph
+
+!!! --- The index/sync run ----------------------------------------------------
+!!!
+!!! One run of the workflow.  Census the tree, filter to source files, and for
+!!! each one decide whether it needs re-indexing by comparing its hash to what
+!!! the store holds.  A new or changed file is extracted and written with a
+!!! compare-and-set against the version the store reports; an unchanged file is
+!!! left alone.  Every store refusal is counted, not thrown.
+!!!
+!!! `full?` forces a re-index of everything (the stamp is ignored); an incremental
+!!! run re-indexes only what changed.  The summary reports what happened.
+public run-index receives root as text, full as boolean returns index-summary begin paragraph
+    variable summary as index-summary is build index-summary with files being 0, scanned being 0, written being 0, unchanged being 0, conflicts being 0, refusals being 0
+
+    variable files as array of text is []
+    set files to (census-walk with root being root, max-file-bytes being 4194304, collected being files)
+
+    !!! Filter to the source files the graph indexes.
+    variable sources as array of text is []
+    repeat for each file in files
+        when is-source-path with path being file then
+            append file to sources
+        end when
+    end repeat
+
+    set summary.files to the length of sources
+
+    !!! The versions the store currently reports, for the compare-and-set.
+    variable manifest is (load-manifest with root being root)
+
+    repeat for each source in sources
+        variable hash is (file-hash with path being source)
+        when hash equals "" then
+            !!! Unreadable: skip it, as Antimatter's walk does for a vanished file.
+            variable unused is 0
+        otherwise
+            variable key is (combine with part1 being "cg/", part2 being source)
+            variable current is (manifest-version-of with manifest being manifest, key being key)
+            !!! An incremental run skips a file whose hash already matches what is
+            !!! stored.  A full run re-indexes everything.
+            variable needs as boolean is yes
+            when not full then
+                variable stored is (store-get with root being root, key being key)
+                when stored.found then
+                    !!! Compare the stored record's hash to the file's.  The record
+                    !!! body carries the hash; a match means nothing changed.
+                    variable body-hash is (stored-hash-in-body with body being stored.body)
+                    when body-hash equals hash then
+                        set needs to no
+                        set summary.unchanged to (summary.unchanged plus 1)
+                    end when
+                end when
+            end when
+            when needs then
+                set summary.scanned to (summary.scanned plus 1)
+                variable body is (extract-file-record with path being source)
+                when body does not equal "" then
+                    variable receipt is (store-put with root being root, key being key, body being body, expected-version being current)
+                    when receipt.code equals "ok" then
+                        set summary.written to (summary.written plus 1)
+                    otherwise when receipt.code equals "conflict" then
+                        set summary.conflicts to (summary.conflicts plus 1)
+                    otherwise
+                        set summary.refusals to (summary.refusals plus 1)
+                    end when
+                end when
+            end when
+        end when
+    end repeat
+
+    give summary
+end paragraph
+
+!!! The hash a stored FileRecord body carries, or empty text when the body does
+!!! not parse or has no hash.  The body is JSON; the hash is its "hash" field.
+public stored-hash-in-body receives body as text returns text begin paragraph
+    variable parsed is nil.std.nildata::from_json with source being body
+    when parsed.is-error with nothing then
+        give ""
+    end when
+    variable record-value is parsed.unwrap with nothing
+    variable found is nil.std.nildata::object_get with `value` being record-value, key being "hash"
+    variable result as text is ""
+    consider found
+        when Result.Ok holding maybe then begin block
+            consider maybe
+                when Option.Some holding held then begin block
+                    variable as-text is nil.std.nildata::text_value with `value` being held
+                    when not as-text.is-error with nothing then
+                        set result to as-text.unwrap with nothing
+                    end when
+                end block
+                otherwise begin block
+                    variable unused is 0
+                end block
+            end consider
+        end block
+        otherwise begin block
+            variable unused is 0
+        end block
+    end consider
+    give result
+end paragraph
+
+!!! --- The index and sync commands -------------------------------------------
+!!!
+!!! `djinn graph index` re-indexes everything; `djinn graph sync` re-indexes only
+!!! what changed.  Both run the workflow and report the summary: how many source
+!!! files there are, how many were scanned, written, left unchanged, and any
+!!! conflicts or refusals the store returned.
+public graph-index-run receives full as boolean returns number begin paragraph
+    variable root is (find-project-root with nothing)
+    when root equals "" then
+        say "djinn graph: no project root found (no .execute/ above the cwd)"
+        give 1
+    end when
+    variable summary is (run-index with root being root, full being full)
+    variable label as text is "index"
+    when not full then
+        set label to "sync"
+    end when
+    say (formatted "djinn graph {label}: {summary.files} source file(s), {summary.scanned} scanned, {summary.written} written, {summary.unchanged} unchanged")
+    when summary.conflicts is greater than 0 then
+        say (formatted "  {summary.conflicts} conflict(s) — the store moved under this run")
+    end when
+    when summary.refusals is greater than 0 then
+        say (formatted "  {summary.refusals} refusal(s) — the store would not take the write")
+    end when
+    give 0
 end paragraph
