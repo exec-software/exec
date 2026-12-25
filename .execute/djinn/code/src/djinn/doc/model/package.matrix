@@ -26,64 +26,64 @@ end paragraph
 !!! --- Shapes -----------------------------------------------------------------
 
 public doc-page begin record
-    field slug as text
-    field title as text
+    field slug    as text
+    field title   as text
     field section as text
-    field source as text
+    field source  as text
     field summary as text
-    field body as text
+    field body    as text
 end record
 
 public api-decl begin record
-    field module-name as text
-    field name as text
-    field qualified as text
-    field kind as text
-    field signature as text
-    field summary as text
+    field module-name  as text
+    field name         as text
+    field qualified    as text
+    field kind         as text
+    field signature    as text
+    field summary      as text
     field returns-note as text
-    field source as text
-    field line as number
-    field level as number
-    field visible as boolean
+    field source       as text
+    field line         as number
+    field level        as number
+    field visible      as boolean
 end record
 
 public api-module begin record
     field module-name as text
-    field slug as text
-    field count as number
+    field slug        as text
+    field count       as number
 end record
 
 public project-info begin record
-    field name as text
-    field version as text
-    field tags as text
+    field name       as text
+    field version    as text
+    field tags       as text
     field canon-path as text
-    field canon-ok as boolean
-    field complaint as text
+    field canon-ok   as boolean
+    field complaint  as text
 end record
 
 public version-entry begin record
-    field directory as text
-    field version as text
-    field project as text
-    field pages as number
+    field directory    as text
+    field version      as text
+    field project      as text
+    field pages        as number
     field declarations as number
-    field manifest-ok as boolean
+    field manifest-ok  as boolean
 end record
 
 public manifest-info begin record
-    field schema as text
-    field project as text
-    field version as text
-    field docs-digest as text
-    field api-digest as text
-    field site-digest as text
-    field docs-count as number
-    field api-count as number
-    field pages as number
+    field schema       as text
+    field project      as text
+    field version      as text
+    field docs-digest  as text
+    field api-digest   as text
+    field site-digest  as text
+    field docs-count   as number
+    field api-count    as number
+    field pages        as number
     field declarations as number
-    field complaint as text
+    field complaint    as text
 end record
 
 
@@ -469,4 +469,5 @@ public collect-files receives root as text,
     end repeat
     give found
 end paragraph
+
 

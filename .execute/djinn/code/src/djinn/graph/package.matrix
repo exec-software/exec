@@ -143,11 +143,11 @@ public new-manifest-value returns nil.std.nildata.Value begin paragraph
     !!! format + scope + an empty versions object.  object_set wants a Value for
     !!! the replacement, so each string_value / new_object is unwrapped before it
     !!! is passed — the nildata API returns a Result at every step.
-    variable format-result is nil.std.nildata::string_value with `value` being GRAPH_FORMAT
-    when format-result.is-error with nothing then
+    variable format-value is nil.std.nildata::string_value with `value` being GRAPH_FORMAT
+    when format-value.is-error with nothing then
         give obj
     end when
-    variable with-format is nil.std.nildata::object_set with `value` being obj, key being "format", replacement being format-result.unwrap with nothing
+    variable with-format is nil.std.nildata::object_set with `value` being obj, key being "format", replacement being format-value.unwrap with nothing
     when with-format.is-error with nothing then
         give obj
     end when
@@ -833,14 +833,14 @@ constant STORE_MAX_BODY_BYTES as number is 4194304
 !!! A put receipt: confirmed, code, version.
 public put-receipt begin record
     field confirmed as boolean
-    field code as text
-    field version as number
+    field code      as text
+    field version   as number
 end record
 
 !!! A get receipt: found, body, version.
 public get-receipt begin record
-    field found as boolean
-    field body as text
+    field found   as boolean
+    field body    as text
     field version as number
 end record
 
@@ -910,9 +910,9 @@ end paragraph
 !!! ENI-0009's shape, no prefix and no cursor.  A key whose body cannot be read
 !!! reports a length of zero rather than failing the listing.
 public key-entry begin record
-    field key as text
+    field key     as text
     field version as number
-    field length as number
+    field length  as number
 end record
 
 public store-list-keys receives root as text returns array of key-entry begin paragraph
@@ -979,12 +979,12 @@ end paragraph
 
 !!! The result of one index or sync run.
 public index-summary begin record
-    field files as number
-    field scanned as number
-    field written as number
+    field files     as number
+    field scanned   as number
+    field written   as number
     field unchanged as number
     field conflicts as number
-    field refusals as number
+    field refusals  as number
 end record
 
 !!! Whether a path is a source file the graph indexes.  The extensions are the
@@ -1491,4 +1491,5 @@ public python-find-calls receives line as text,
     end repeat
     give calls
 end paragraph
+
 

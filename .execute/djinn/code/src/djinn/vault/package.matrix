@@ -49,9 +49,9 @@ constant VAULT_KEY_LABEL as text is "vault/"
 !!! swapped for another's.
 public sealed-entry begin record
     field wrapped-key as text
-    field nonce as text
-    field ciphertext as text
-    field digest as text
+    field nonce       as text
+    field ciphertext  as text
+    field digest      as text
 end record
 
 !!! --- The vault key ---------------------------------------------------------
@@ -197,10 +197,10 @@ end paragraph
 
 !!! An index record: one sealed entry, named, with the pieces needed to open it.
 public vault-entry-record begin record
-    field name as text
-    field digest as text
-    field wrapped-key as text
-    field nonce as text
+    field name            as text
+    field digest          as text
+    field wrapped-key     as text
+    field nonce           as text
     field ciphertext-path as text
 end record
 
@@ -438,4 +438,5 @@ public verify-entry receives vault-dir as text,
     end when
     give false
 end paragraph
+
 

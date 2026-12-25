@@ -24,7 +24,7 @@ read everything from djinn.doc.markdown
 
 
 annotation-capture begin record
-    field body as text
+    field body       as text
     field next-index as number
 end record
 
@@ -811,7 +811,7 @@ public scan-api receives root as text,
         value full is combine with part1 being root, part2 being relative
         value reading is read-text with path being full
         consider reading
-            when Result.Ok holding source then begin block
+            when Result.Ok    holding source then begin block
                 set decls to scan-source with decls being decls, source being source, relative being relative, errors being errors
             end block
             when Result.Error holding why then begin block
@@ -858,4 +858,5 @@ public group-modules receives decls as array of api-decl returns array of api-mo
     end repeat
     give modules
 end paragraph
+
 

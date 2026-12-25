@@ -228,41 +228,45 @@ public format-file receives path as text returns number begin paragraph
         give 0
     end when
 
-    !!! Apply the rules line by line.
+    !!! Apply the rules.  Matrix gets the block-aware pass (record/choice
+    !!! column alignment plus the parameter wrap); Ny gets the line-by-line pass.
     variable lines is nil.std.text::split_lines with s being source
     variable count is vec-length with lines
     variable output as text is ""
     variable changed as number is 0
-    variable i as number is 0
-    repeat while i is less than count
-        variable line-result is vec-get with lines, i
-        variable line as text is ""
-        consider line-result
-            when Option.Some holding ln then begin block
-                set line to ln
-            end block
-            otherwise begin block
-                variable unused is 0
-            end block
-        end consider
 
-        variable original as text is line
-        !!! Trim trailing whitespace.
-        set line to trim-trailing with input being line
-        !!! Wrap a long parameter list (the declaration lines only).
-        variable indent as text is leading-indent with input being line
-        when language equals "matrix" then
-            set line to (wrap-matrix-parameters with line being line, indent being indent)
-        otherwise when language equals "ny" then
-            set line to (wrap-ny-parameters with line being line, indent being indent)
-        end when
+    when language equals "matrix" then
+        variable block-result as format-result is (format-matrix-blocks with lines being lines, count being count)
+        set output to block-result.output
+        set changed to block-result.changed
+    otherwise
+        variable i as number is 0
+        repeat while i is less than count
+            variable line-result is vec-get with lines, i
+            variable line as text is ""
+            consider line-result
+                when Option.Some holding ln then begin block
+                    set line to ln
+                end block
+                otherwise begin block
+                    variable unused is 0
+                end block
+            end consider
 
-        when line does not equal original then
-            set changed to changed plus 1
-        end when
-        set output to output plus line plus newline
-        set i to i plus 1
-    end repeat
+            variable original as text is line
+            set line to trim-trailing with input being line
+            variable indent as text is leading-indent with input being line
+            when language equals "ny" then
+                set line to (wrap-ny-parameters with line being line, indent being indent)
+            end when
+
+            when line does not equal original then
+                set changed to changed plus 1
+            end when
+            set output to output plus line plus newline
+            set i to i plus 1
+        end repeat
+    end when
 
     !!! Ensure a single final newline (normalize-whitespace handles the rest).
     set output to (normalize-whitespace with source being output)
@@ -413,3 +417,249 @@ public collect-source-files receives dir as text returns array of text begin par
     end repeat
     give files
 end paragraph
+
+!!! --- Column alignment (Matrix blocky) --------------------------------------
+!!!
+!!! The standard says record fields and choice variants line up so a column of
+!!! values reads down the page.  A `begin record` / `begin choice` block is
+!!! collected, its field lines measured, and the `as` (record) or `holding`
+!!! (choice) column aligned to the widest field name in the block.
+!!!
+!!! Two rules keep the aligner honest:
+!!!   - Comment lines (starting with `!!!` or `#`) are never aligned — a comment
+!!!     that happens to contain "field " or "when " is prose, not code, and the
+!!!     formatter eating its own comments is the failure this rule prevents.
+!!!   - The block collector advances line by line and stops at the matching
+!!!     `end record` / `end choice`; it never jumps past the end of the block,
+!!!     so the rest of the file is untouched.
+public align-record-fields receives fields as array of text returns array of text begin paragraph
+    variable widest as number is 0
+    repeat for each line in fields
+        variable field-start is nil.std.text::index_of with s being line, needle being "field "
+        variable as-start is nil.std.text::index_of_from with s being line, needle being " as", start being (field-start plus 6)
+        when field-start is at least 0 and as-start is greater than field-start then
+            variable name-len is (as-start minus (field-start plus 6))
+            when name-len is greater than widest then
+                set widest to name-len
+            end when
+        end when
+    end repeat
+    variable result as array of text is []
+    repeat for each line in fields
+        variable field-start is nil.std.text::index_of with s being line, needle being "field "
+        variable as-start is nil.std.text::index_of_from with s being line, needle being " as", start being (field-start plus 6)
+        when field-start is at least 0 and as-start is greater than field-start then
+            variable name as text is nil.std.text::substring with s being line, start being (field-start plus 6), length being (as-start minus (field-start plus 6))
+            variable type-part as text is nil.std.text::substring with s being line, start being as-start, length being ((nil.std.text::length with s being line) minus as-start)
+            variable ind as text is leading-indent with input being line
+            variable padded as text is name
+            variable pi as number is 0
+            repeat while pi is less than (widest minus (nil.std.text::length with s being name))
+                set padded to padded plus " "
+                set pi to pi plus 1
+            end repeat
+            append (ind plus "field " plus padded plus type-part) to result
+        otherwise
+            append line to result
+        end when
+    end repeat
+    give result
+end paragraph
+
+public align-choice-variants receives variants as array of text returns array of text begin paragraph
+    variable widest as number is 0
+    repeat for each line in variants
+        variable when-start is nil.std.text::index_of with s being line, needle being "when "
+        variable hold-start is nil.std.text::index_of_from with s being line, needle being " holding", start being (when-start plus 5)
+        when when-start is at least 0 and hold-start is greater than when-start then
+            variable name-len is (hold-start minus (when-start plus 5))
+            when name-len is greater than widest then
+                set widest to name-len
+            end when
+        end when
+    end repeat
+    variable result as array of text is []
+    repeat for each line in variants
+        variable when-start is nil.std.text::index_of with s being line, needle being "when "
+        variable hold-start is nil.std.text::index_of_from with s being line, needle being " holding", start being (when-start plus 5)
+        when when-start is at least 0 and hold-start is greater than when-start then
+            variable name as text is nil.std.text::substring with s being line, start being (when-start plus 5), length being (hold-start minus (when-start plus 5))
+            variable type-part as text is nil.std.text::substring with s being line, start being hold-start, length being ((nil.std.text::length with s being line) minus hold-start)
+            variable ind as text is leading-indent with input being line
+            variable padded as text is name
+            variable pi as number is 0
+            repeat while pi is less than (widest minus (nil.std.text::length with s being name))
+                set padded to padded plus " "
+                set pi to pi plus 1
+            end repeat
+            append (ind plus "when " plus padded plus type-part) to result
+        otherwise
+            append line to result
+        end when
+    end repeat
+    give result
+end paragraph
+
+!!! Whether a line is a comment (Matrix `!!!` or Ny `#`).  Comments are never
+!!! aligned: a comment that contains "field " or "when " is prose.
+public is-comment-line receives line as text returns boolean begin paragraph
+    variable trimmed as text is nil.std.text::trim_start with s being line
+    when nil.std.text::starts_with with s being trimmed, prefix being "!!!" then
+        give yes
+    end when
+    when nil.std.text::starts_with with s being trimmed, prefix being "#" then
+        give yes
+    end when
+    give no
+end paragraph
+
+!!! Align the field/variant lines inside a collected block, skipping comments.
+public align-block-lines receives block as array of text returns array of text begin paragraph
+    variable field-lines as array of text is []
+    variable variant-lines as array of text is []
+    repeat for each line in block
+        when not (is-comment-line with line being line) then
+            when nil.std.text::contains with s being line, needle being "field " then
+                append line to field-lines
+            otherwise when nil.std.text::contains with s being line, needle being "when " then
+                append line to variant-lines
+            end when
+        end when
+    end repeat
+    variable aligned-fields as array of text is []
+    variable aligned-variants as array of text is []
+    when (the length of field-lines) is greater than 0 then
+        set aligned-fields to (align-record-fields with fields being field-lines)
+    end when
+    when (the length of variant-lines) is greater than 0 then
+        set aligned-variants to (align-choice-variants with variants being variant-lines)
+    end when
+    variable result as array of text is []
+    variable fi as number is 0
+    variable vi as number is 0
+    repeat for each line in block
+        when not (is-comment-line with line being line) then
+            when nil.std.text::contains with s being line, needle being "field " then
+                when fi is less than (the length of aligned-fields) then
+                    append (aligned-fields at fi) to result
+                    set fi to fi plus 1
+                end when
+            otherwise when nil.std.text::contains with s being line, needle being "when " then
+                when vi is less than (the length of aligned-variants) then
+                    append (aligned-variants at vi) to result
+                    set vi to vi plus 1
+                end when
+            otherwise
+                append line to result
+            end when
+        otherwise
+            append line to result
+        end when
+    end repeat
+    give result
+end paragraph
+
+!!! --- The Matrix block-aware pass -------------------------------------------
+!!!
+!!! Walk the lines; when a `begin record` or `begin choice` block is found,
+!!! collect its lines (advancing one at a time, stopping at the matching end),
+!!! align the field/variant lines inside it, and emit the aligned block.  The
+!!! collector never jumps past the end of the block, so the rest of the file is
+!!! untouched — the failure that ate a vault file is prevented by advancing
+!!! line by line and stopping, never by leaping to the end.
+public format-result begin record
+    field output  as text
+    field changed as number
+end record
+
+public format-matrix-blocks receives lines as vec of text,
+                                     count as number returns format-result begin paragraph
+    variable output as text is ""
+    variable changed as number is 0
+    variable i as number is 0
+    repeat while i is less than count
+        variable line-result is vec-get with lines, i
+        variable line as text is ""
+        consider line-result
+            when Option.Some holding ln then begin block
+                set line to ln
+            end block
+            otherwise begin block
+                variable unused is 0
+            end block
+        end consider
+        set line to trim-trailing with input being line
+
+        variable is-block-start as boolean is no
+        when not (is-comment-line with line being line) then
+            when nil.std.text::contains with s being line, needle being "begin record" then
+                set is-block-start to yes
+            end when
+            when nil.std.text::contains with s being line, needle being "begin choice" then
+                set is-block-start to yes
+            end when
+        end when
+
+        when is-block-start then
+            !!! Collect the block: this line, then line by line until the
+            !!! matching end record / end choice.  Advance one at a time.
+            variable block-lines as array of text is []
+            append line to block-lines
+            variable j as number is (i plus 1)
+            variable found-end as boolean is no
+            repeat while (j is less than count) and (not found-end)
+                variable bl-result is vec-get with lines, j
+                variable bl as text is ""
+                consider bl-result
+                    when Option.Some holding ln then begin block
+                        set bl to ln
+                    end block
+                    otherwise begin block
+                        variable unused is 0
+                    end block
+                end consider
+                set bl to trim-trailing with input being bl
+                append bl to block-lines
+                when not (is-comment-line with line being bl) then
+                    when nil.std.text::contains with s being bl, needle being "end record" then
+                        set found-end to yes
+                    otherwise when nil.std.text::contains with s being bl, needle being "end choice" then
+                        set found-end to yes
+                    end when
+                end when
+                set j to j plus 1
+            end repeat
+            !!! j now points past the block's end line.  Align and emit.
+            variable original-block as array of text is []
+            repeat for each orig in block-lines
+                append orig to original-block
+            end repeat
+            set block-lines to (align-block-lines with block being block-lines)
+            variable bi as number is 0
+            repeat while bi is less than (the length of block-lines)
+                when bi is less than (the length of original-block) then
+                    when (block-lines at bi) does not equal (original-block at bi) then
+                        set changed to changed plus 1
+                    end when
+                end when
+                set bi to bi plus 1
+            end repeat
+            repeat for each bl in block-lines
+                set output to output plus bl plus newline
+            end repeat
+            set i to j
+        otherwise
+            variable original as text is line
+            variable indent as text is leading-indent with input being line
+            set line to (wrap-matrix-parameters with line being line, indent being indent)
+            when line does not equal original then
+                set changed to changed plus 1
+            end when
+            set output to output plus line plus newline
+            set i to i plus 1
+        end when
+    end repeat
+    variable result as format-result is build format-result with output being output, changed being changed
+    give result
+end paragraph
+

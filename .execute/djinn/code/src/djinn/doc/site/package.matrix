@@ -29,17 +29,17 @@ read everything from djinn.doc.api
 
 
 public site-result begin record
-    field version as text
-    field project as text
-    field directory as text
-    field docs-count as number
-    field api-count as number
-    field pages as number
+    field version      as text
+    field project      as text
+    field directory    as text
+    field docs-count   as number
+    field api-count    as number
+    field pages        as number
     field declarations as number
-    field docs-digest as text
-    field api-digest as text
-    field site-digest as text
-    field complaint as text
+    field docs-digest  as text
+    field api-digest   as text
+    field site-digest  as text
+    field complaint    as text
 end record
 
 
@@ -877,4 +877,5 @@ public doc-run returns number begin paragraph
     end when
     give 0
 end paragraph
+
 

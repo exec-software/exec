@@ -58,8 +58,8 @@ constant WAREHOUSE_NONCE_BYTES as number is 12
 !!! as one record so the pieces cannot be mismatched across shards.
 public sealed-shard begin record
     field wrapped-key as text
-    field nonce as text
-    field ciphertext as text
+    field nonce       as text
+    field ciphertext  as text
 end record
 
 !!! --- Per-shard keys --------------------------------------------------------
@@ -212,3 +212,4 @@ public warehouse-run returns number begin paragraph
     say "            the wiring to the Enigma shard store is the next layer."
     give 1
 end paragraph
+

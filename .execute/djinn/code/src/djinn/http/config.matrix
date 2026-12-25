@@ -23,17 +23,17 @@ read nil.std.nildata
 
 
 public dashboard-settings begin record
-    field host as text
-    field port as number
-    field template-root as text
-    field public-root as text
-    field cdn-root as text
+    field host           as text
+    field port           as number
+    field template-root  as text
+    field public-root    as text
+    field cdn-root       as text
     field secure-cookies as boolean
-    field salt as text
-    field rounds as number
-    field verifier as text
-    field loaded as boolean
-    field complaint as text
+    field salt           as text
+    field rounds         as number
+    field verifier       as text
+    field loaded         as boolean
+    field complaint      as text
 end record
 
 
@@ -188,4 +188,5 @@ public load-settings receives path as text returns dashboard-settings begin para
         otherwise give refused with complaint being "the dashboard configuration gave no answer"
     end consider
 end paragraph
+
 

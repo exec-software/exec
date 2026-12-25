@@ -280,10 +280,10 @@ end paragraph
 !!! The sealed root key: everything needed to unwrap it, and nothing that
 !!! reveals it.
 public sealed-root-key begin record
-    field salt-hex as text
-    field iterations as number
-    field nonce-hex as text
-    field wrapped-hex as text
+    field salt-hex     as text
+    field iterations   as number
+    field nonce-hex    as text
+    field wrapped-hex  as text
     field verifier-hex as text
 end record
 
@@ -491,4 +491,5 @@ public vault-unlock-run returns number begin paragraph
     say "the vault is unlocked"
     give 0
 end paragraph
+
 
