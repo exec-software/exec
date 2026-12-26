@@ -7,7 +7,8 @@ generate documentation before installing a compiler.
 
 [Project layout](docs/layout.md) · [Naming](docs/naming.md) ·
 [Language standards](.execute/djinn-hoard/standards/readme.md) ·
-[Contributor workflow](docs/agents.md)
+[Contributor workflow](docs/agents.md) ·
+[Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
 
 ## Start a project
 
@@ -73,7 +74,8 @@ The script replaces `.execute/djinn.an` with the new bundle. The
 [project charter](docs/charter.md) and [roadmap](docs/roadmap.md) describe
 the wider build, test and release workflow and its implementation status.
 
-## License
+## Contributors and license
 
 Execute Software distributes the starter kit under the [MIT License](license).
-See the [project notice](notice.md) for acknowledgments.
+
+[Contributors](contributors.md) · [Project notice](notice.md)
