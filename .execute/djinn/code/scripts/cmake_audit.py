@@ -55,6 +55,42 @@ _ASSIGN = re.compile(
 _PLACEHOLDERS = {b"none", b"null", b"true", b"false", b"changeme", b"placeholder",
                  b"redacted", b"example", b"dummy", b"your_password", b"your-password"}
 
+_SCRIPT = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+_MEMBER = re.compile(rb"[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)+")
+_TERNARY = re.compile(rb"""\?\s{0,16}(?:'[^'\r\n]{1,128}'|"[^"\r\n]{1,128}")\s{0,16}:\s{0,16}\Z""")
+_LABEL_PAIR = re.compile(
+    rb"""['"]([\w.-]{1,48})\.username['"]\s{0,8}:\s{0,8}(?:'[^'\r\n]{1,96}'|"[^"\r\n]{1,96}")"""
+    rb"""\s{0,8},\s{0,24}['"]\1\.\Z"""
+)
+_PASSWORD_CAPTIONS = {label.encode() for label in
+                      ("Password", "Passwort", "Parolă", "Пароль", "Mot de passe", "Contraseña")}
+
+
+def _source_expression(data, match, suffix):
+    """Classify syntax at a candidate, without skipping nearby text or provider rules."""
+    quoted, single, bare = match.groups()
+    before = data[max(0, match.start() - 320):match.start()]
+    if suffix == ".matrix":
+        # This form decoding example represents the three-byte text a&b.
+        return (bare == b"a%26b" and match[0].startswith(b"password=")
+                and before.endswith((b'plus "name=ada+lovelace&', b'expected being "name=ada+lovelace&'))
+                and data[match.end():match.end() + 1] == b'"')
+    if suffix not in _SCRIPT:
+        return False
+    if bare:
+        if not _MEMBER.fullmatch(bare):
+            return False
+        # Limit references to object fields, type members and variable declarations.
+        lhs = match[0][:-len(bare)].rstrip()
+        return ((lhs.endswith(b":") and before.rstrip().endswith((b"{", b",", b";")))
+                or (lhs.endswith(b"=") and re.search(rb"\b(?:let|var|const)\s{1,16}\Z", before)))
+    # In a conditional expression the colon separates the two display alternatives.
+    end = match.start(1 if quoted else 2) - 1
+    if _TERNARY.search(data[max(0, end - 192):end]):
+        return True
+    return ((quoted or single) in _PASSWORD_CAPTIONS and match[0].startswith((b"password'", b'password"'))
+            and _LABEL_PAIR.search(before))
+
 
 def _literal(value: bytes) -> bool:
     value = value.strip()
@@ -63,7 +99,7 @@ def _literal(value: bytes) -> bool:
             and bool(value.strip(b"*")))
 
 
-def _finding(data: bytes, *, config=False, rust=False, previous=0):
+def _finding(data: bytes, *, config=False, suffix="", previous=0, final=True):
     for rule, kind in ((_PROVIDER, "provider token"), (_PEM, "private key"),
                        (_BEARER, "bearer token")):
         for match in rule.finditer(data):
@@ -76,7 +112,7 @@ def _finding(data: bytes, *, config=False, rust=False, previous=0):
             continue
         # A known display sentinel is the first binding of a Rust redaction
         # test. Keep scanning the rest of the line, including other bindings.
-        if (rust and match[1] == b"private-display-value"
+        if (suffix == ".rs" and match[1] == b"private-display-value"
                 and match[0].startswith(b'secret = "')
                 and _RUST_REDACTION_TEST.search(data[max(0, match.start() - 320):match.start()])):
             continue
@@ -85,6 +121,12 @@ def _finding(data: bytes, *, config=False, rust=False, previous=0):
         if not match["password"].startswith((b"$", b"{", b"<")):
             return "credential in URL", match.start()
     for match in _ASSIGN.finditer(data):
+        # A bare expression may continue in the next read. Wait for its
+        # delimiter before deciding whether this is a reference or a literal.
+        if not final and match.end() == len(data) and match[3]:
+            continue
+        if match.end() <= previous or _source_expression(data, match, suffix):
+            continue
         quoted, single, bare = match.groups()
         value = quoted or single or bare
         # A bare identifier in source is usually a variable, not a password.
@@ -133,7 +175,8 @@ def _scan(fd: int, path: Path) -> None:
             raise ValueError("CMake audit: input changed during scan")
         # Common UTF-16 project files have NULs between their ASCII code units.
         block = tail + part.replace(b"\0", b"")
-        result = _finding(block, config=config, rust=path.suffix == ".rs", previous=len(tail))
+        result = _finding(block, config=config, suffix=path.suffix.lower(),
+                          previous=max(0, len(tail) - 1), final=total == before.st_size)
         if result:
             kind, offset = result
             number = line + block.count(b"\n", 0, offset)

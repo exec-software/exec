@@ -51,6 +51,18 @@ context and continue checking subsequent assignments. A different value,
 a production binding or a second credential still fails. No path or file
 type is exempted from the scan.
 
+In JavaScript and TypeScript, identify unquoted member references in
+declarations and object fields. A conditional's colon separates alternatives,
+and a translated password caption is a label when a matching username label
+immediately precedes it. Restrict that case to known captions. A quoted
+credential value in an ordinary object still triggers the check.
+
+The Matrix form parser example uses an encoded ampersand between two letters.
+The encoded sample crosses the detector's minimum length even though the
+decoded fixture has three bytes. Recognize that exact form example only in
+the request construction and expected-body expression. Other encoded values,
+command arguments and configuration files retain the regular checks.
+
 ## Verification
 
 Follow the [standalone project guide](../projects.md). From a kit checkout
@@ -71,3 +83,6 @@ workspace and install a synthetic hashed Python wheel. Check that the Rust
 tests ran on a host with Cargo and rustc available.
 The scanner suite covers the two reported false positives at read boundaries
 and checks that nearby synthetic credentials are still detected and redacted.
+It also checks translated captions, typed fields, member expressions,
+conditional input labels and the encoded form fixture against literal
+credentials in the same kinds of files.
