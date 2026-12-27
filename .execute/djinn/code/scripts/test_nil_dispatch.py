@@ -1,0 +1,163 @@
+# Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
+"""Exercise Djinn's native NIL dispatch without installing or downloading an SDK."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+SCRIPTS = Path(__file__).resolve().parent
+KIT = SCRIPTS.parents[3]
+DJINN = KIT / ".execute/djinn.an"
+DRIVER = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["FIXTURE_LOG"], "a") as stream:
+    print(json.dumps(sys.argv[1:]), file=stream)
+sys.exit(int(os.environ.get("FIXTURE_EXIT", "0")))
+"""
+COMPILER = """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+assert os.environ["NIL_STRICT_BOUNDS"] == "1"
+assert (Path(sys.argv[2]) / "prelude.ny").is_file()
+Path(sys.argv[sys.argv.index("-o") + 1]).write_text("test bundle")
+"""
+
+
+def fake_sdk(root, tree=False):
+    tools = root / "build/bin" if tree else root
+    library = root / ("nilstd/src" if tree else "nilstd")
+    tools.mkdir(parents=True)
+    library.mkdir(parents=True)
+    (library / "prelude.ny").write_text(
+        "pub fn directory_names\npub fn directory_exists\npub fn escape_text\n"
+        "pub fn read_regular_bytes\npub fn from_bytes\npub fn to_json\npub fn run_foreground\n")
+    for name, code in (("nilbuild", DRIVER), ("nilcompiler", COMPILER)):
+        if tree:
+            (root / name).mkdir()  # Real source trees have these directories.
+        (tools / name).write_text(code)
+        (tools / name).chmod(0o700)
+    return root
+
+
+class NilDispatchTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="djinn nil ")
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name).resolve()
+        self.root = self.folder / "managed app"
+        self.execute = self.root / ".execute"
+        self.code = self.execute / "djinn/code"
+        self.log = self.folder / "calls.jsonl"
+        self.env = {"PATH": os.environ["PATH"], "HOME": str(self.folder),
+                    "FIXTURE_LOG": str(self.log)}
+        for name in ("djinn/code", "djinn-hoard", "djinn-void", "djinn-api", "djinn-templates",
+                     "djinn-licensing", "djinn-archive", "djinn-runtime/logs",
+                     "djinn-runtime/audits", "djinn-runtime/warehouse"):
+            (self.execute / name).mkdir(parents=True, exist_ok=True)
+        self.manifest = self.root / "nil.project.nildata"
+        for path in (self.manifest, self.code / self.manifest.name):
+            shutil.copyfile(SCRIPTS.parent / self.manifest.name, path)
+        (self.root / "src").mkdir()
+
+    def command(self, *args, expected=0):
+        done = subprocess.run([DJINN, *args], cwd=self.root / "src", env=self.env,
+                              text=True, capture_output=True, timeout=30)
+        output = done.stdout + done.stderr
+        self.assertEqual(done.returncode, expected, output[:1000])
+        self.assertNotIn("usage: djinn refactor", output)
+        return output
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_direct_and_legacy_verbs_use_the_application_and_keep_argument_boundaries(self):
+        sdk = fake_sdk(self.folder / "flat sdk")
+        self.env["NIL_SDK"] = str(sdk)
+        expected = []
+        for prefix in ([], ["build"]):
+            for action in ("build", "test", "check", "run"):
+                extra = ["--", "--project", "two words"] if action == "run" else []
+                self.command(*prefix, action, *extra)
+                expected.append([action, "--project", str(self.manifest), "--sdk", str(sdk), *extra])
+        self.assertEqual(self.calls(), expected)
+
+    def test_tree_sdk_and_nested_application_precede_embedded_tool(self):
+        sdk = fake_sdk(self.folder / "framework", tree=True)
+        self.env["NIL_SDK"] = str(sdk)
+        (self.root / "code").mkdir()
+        nested = self.root / "code" / self.manifest.name
+        self.manifest.rename(nested)
+        self.command("check")
+        nested.unlink()
+        self.command("test")
+        self.assertEqual(self.calls(), [
+            ["check", "--project", str(nested), "--sdk", str(sdk)],
+            ["test", "--project", str(self.code / self.manifest.name), "--sdk", str(sdk)],
+        ])
+
+    def test_installed_sdk_and_driver_failure(self):
+        sdk = fake_sdk(self.execute / "djinn-runtime/nil-sdk/bin")
+        self.env["FIXTURE_EXIT"] = "23"
+        self.command("test", expected=23)
+        self.command("build", "check", expected=23)
+        self.assertEqual(self.calls(), [
+            [verb, "--project", str(self.manifest), "--sdk", str(sdk)] for verb in ("test", "check")
+        ])
+
+    def test_invalid_selection_or_usage_never_invokes_the_driver(self):
+        fake_sdk(self.execute / "djinn-runtime/nil-sdk")
+        self.env["NIL_SDK"] = str(self.folder / "absent")
+        self.command("check", expected=1)
+        del self.env["NIL_SDK"]
+        self.command("test", "extra", expected=1)
+        self.command("build", "check", "extra", expected=1)
+        self.command("clean")
+        self.command("build", "clean")
+        self.assertFalse(self.log.exists())
+
+    def test_setup_creates_a_valid_field_name_and_preserves_project_edits(self):
+        script = self.root / "setup.sh"
+        shutil.copyfile(KIT / "setup.sh", script)
+        canon = self.root / "djinn.atlas.nildata"
+        cmd = ["sh", script, "--name", "atlas"]
+        subprocess.run(cmd, cwd=self.folder, env=self.env, capture_output=True, check=True)
+        self.assertIn('inSourceDebug is "code"', canon.read_text())
+        edited = canon.read_text().replace("v1-rc.1", "v2-rc.1")
+        canon.write_text(edited)
+        subprocess.run(cmd, cwd=self.folder, env=self.env, capture_output=True, check=True)
+        self.assertEqual(canon.read_text(), edited)
+
+    def test_bootstrap_resolves_flat_and_source_framework_layouts(self):
+        script = self.code / "scripts/build.sh"
+        script.parent.mkdir()
+        shutil.copyfile(SCRIPTS / "build.sh", script)
+        bundle = self.execute / "djinn.an"
+        for tree in (False, True):
+            self.env["NIL_SDK"] = str(fake_sdk(self.folder / f"sdk {tree}", tree))
+            subprocess.run(["sh", script], cwd=self.folder, env=self.env, capture_output=True, check=True)
+            self.assertEqual(bundle.read_text(), "test bundle")
+            self.assertTrue(os.access(bundle, os.X_OK))
+            bundle.unlink()
+
+    def test_old_sdk_cannot_replace_an_existing_bundle(self):
+        script = self.code / "scripts/build.sh"
+        script.parent.mkdir()
+        shutil.copyfile(SCRIPTS / "build.sh", script)
+        sdk = fake_sdk(self.folder / "old sdk")
+        self.env["NIL_SDK"] = str(sdk)
+        prelude = sdk / "nilstd/prelude.ny"
+        prelude.write_text(prelude.read_text().replace("pub fn run_foreground", ""))
+        bundle = self.execute / "djinn.an"
+        bundle.write_text("previous bundle")
+        result = subprocess.run(["sh", script], cwd=self.folder, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(bundle.read_text(), "previous bundle")
+
+
+if __name__ == "__main__":
+    unittest.main()

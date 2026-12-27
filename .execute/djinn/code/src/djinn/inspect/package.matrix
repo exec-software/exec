@@ -97,8 +97,18 @@ end paragraph
 
 !!! Lowercase file names are house style, set by the owner.  An uppercase
 !!! license or readme is a deviation.
+cmake-project-file receives name as text returns boolean begin paragraph
+    repeat for each expected in ["CMakeLists.txt", "CMakePresets.json", "CMakeUserPresets.json",
+                                 "LICENSE", "VERSION", "README.md", "CONTRIBUTORS.md",
+                                 "CONTRIBUTING.md", "SECURITY.md", "NOTES.md", "CHANGELOG.md", "NOTICE", "AGENTS.md"]
+        when name equals expected then give yes end when
+    end repeat
+    give no
+end paragraph
+
 public check-lowercase-names receives root as text,
                                       found as array of text returns array of text begin paragraph
+    value cmake is exists with path being (combine with root, "CMakeLists.txt")
     value entries is directory-names with path being root
     consider entries
         when Result.Ok holding listed then begin block
@@ -108,7 +118,7 @@ public check-lowercase-names receives root as text,
                 value item is vec-get with listed, index
                 consider item
                     when Option.Some holding name then begin block
-                        when not (name equals (to_lower with s being name)) then
+                        when not (name equals (to_lower with s being name)) and not (cmake and (cmake-project-file with name)) then
                             append (deviation with area being "root", problem being formatted "uppercase file name '{name}'; house style is lowercase") to found
                         end when
                     end block
@@ -132,6 +142,9 @@ end paragraph
 public check-copyright receives root as text,
                                 found as array of text returns array of text begin paragraph
     variable license_path as text is combine with part1 being root, part2 being "license"
+    when not (exists with path being license_path) and (exists with path being (combine with root, "CMakeLists.txt")) then
+        set license_path to combine with root, "LICENSE"
+    end when
     when not (exists with path being license_path) then
         append (deviation with area being "license", problem being "no license file at the project root") to found
         give found

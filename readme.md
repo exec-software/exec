@@ -55,11 +55,19 @@ name in both locations are refreshed from the
 [standards directory](.execute/djinn-hoard/) during setup. Use lowercase
 names such as `readme.md` and `license` for project files.
 
+## Build an application or SDK
+
+Use `.execute/djinn.an check`, `build` and `test` with a NIL application or a
+[CMake project](docs/cmake.md). The CMake driver also supports `ci` and
+`package`. A source unit can carry its own version, share its parent's build
+and ship a standalone archive. The guide includes root and unit manifests
+and the paths to each output.
+
 ## Build Djinn from source
 
 Djinn is written in Matrix. To rebuild it, use a
 [NIL Framework](https://github.com/exec-software/exec-nil-framework)
-SDK with the directory and markup functions listed in the
+SDK with the file, text, process and markup functions checked by the
 [build script](.execute/djinn/code/scripts/build.sh). Set `NIL_SDK` to the
 SDK root or a built framework source tree.
 

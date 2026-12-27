@@ -20,6 +20,7 @@ read djinn.warehouse
 read djinn.graph
 read djinn.doc.site
 read djinn.build
+read djinn.cmake
 read djinn.refactor
 read djinn.log
 read djinn.audit
@@ -28,6 +29,15 @@ main returns number begin paragraph
     variable command as text is ""
     when (arg_count with nothing) is greater than 0 then
         set command to arg with index being 0
+    end when
+
+    !!! CMake projects can be separate from the caller's checkout.
+    when command equals "__cmake-data" then give (cmake-data with nothing) end when
+    when command equals "__cmake-layout" then give (inspect-run with nothing) end when
+    when command equals "inspect" or command equals "check" or command equals "ci" or
+         command equals "build" or command equals "test" or command equals "package" or
+         command equals "run" or command equals "clean" then
+        when (cmake-selected with command) then give (cmake-run with nothing) end when
     end when
 
     !!! --json is the CI contract: machine-readable output, stable keys,
@@ -137,10 +147,13 @@ main returns number begin paragraph
             stop switching
         case "doc" then
             set result to doc-run with nothing
+            stop switching
         case "build" then
             set result to build-command-run with nothing
+            stop switching
         case "refactor" then
             set result to refactor-run with nothing
+            stop switching
         case "audit" then
             set result to audit-run with nothing
             stop switching
