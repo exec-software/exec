@@ -1,0 +1,88 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!!
+!!! A notebook object carries no plaintext name, digest or public index.
+!!! Authentication and both encryption layers live in the isolated provider.
+book djinn.notes
+
+read everything from nil.std.system
+read everything from nil.std.io
+read nil.std.system.process
+read nil.std.text
+read djinn.paths
+
+public notes-run receives root as text returns number begin paragraph
+    when root equals "" then
+        say "djinn notes: expected a managed project containing .execute/"
+        give 1
+    end when
+    variable action as text is ""
+    when (arg_count with nothing) is at least 2 then
+        set action to arg with index being 1
+    end when
+    when action equals "" or action equals "--help" or action equals "-h" then
+        say "usage: djinn notes init --key LOCAL_PATH"
+        say "       djinn notes seal FILE --key LOCAL_PATH"
+        say "       djinn notes verify --key LOCAL_PATH"
+        say "       djinn notes list --key LOCAL_PATH"
+        say "       djinn notes open ID --out FILE --key LOCAL_PATH"
+        say "Keep the key, source and output outside Git. Use --passphrase-stdin for a pipe."
+        when action equals "" then
+            give 1
+        end when
+        give 0
+    end when
+
+    !!! Resolve the provider beside this Linux bundle, never from the project
+    !!! being inspected. Isolated Python excludes cwd, user site and PYTHONPATH.
+    !!! Keep /proc/PID/exe for the scanner so it runs the same inode even
+    !!! during bundle replacement. No passphrase, key bytes or decrypted body
+    !!! cross the process result.
+    variable args as array of text is []
+    append "-I" to args
+    append "-c" to args
+    append ("import os, pathlib, runpy" plus newline plus
+        "bundle = pathlib.Path('/proc', str(os.getppid()), 'exe')" plus newline plus
+        "if not bundle.is_file(): raise SystemExit('djinn notes: a Linux bundle with procfs is required')" plus newline plus
+        "script = pathlib.Path(os.readlink(bundle)).parent / 'djinn/code/scripts/notes.py'" plus newline plus
+        "if not script.is_file() or script.resolve() != script: raise SystemExit('djinn notes: missing or unsafe provider beside the installed tool')" plus newline plus
+        "runpy.run_path(str(script), run_name='__main__', init_globals={'DJINN': bundle})") to args
+    append root to args
+    variable i as number is 1
+    repeat while i is less than (arg_count with nothing)
+        append (arg with index being i) to args
+        set i to i plus 1
+    end repeat
+    variable ran is nil.std.system.process::run_wait with "python3", args
+    when ran.is-error with nothing then
+        say "djinn notes: could not run the isolated Python 3 provider"
+        give 4
+    end when
+    variable outcome is ran.unwrap with nothing
+    when outcome.exit_code does not equal 0 then
+        when nil.std.text::starts_with with s being outcome.stderr, prefix being "djinn notes:" then
+            say outcome.stderr
+        otherwise
+            say "djinn notes: provider failure, check the trusted kit and Python installation"
+        end when
+        give 4
+    end when
+    when (nil.std.text::length with s being outcome.stdout) is at least 16777216 then
+        say "djinn notes: listing exceeds the runtime output limit"
+        give 4
+    end when
+    when outcome.stdout does not equal "" then
+        say outcome.stdout
+    end when
+    give 0
+end paragraph
+
+!!! Structural checks for keyless audit and inspect. Only the key holder
+!!! can authenticate the two tags. The digest covers the entire public file.
+public note-object-valid receives name as text, source as text, digest as text returns boolean begin paragraph
+    variable size is nil.std.text::length with s being source
+    when size is less than 4096 or size is greater than 10000000 or (size remainder 4096) does not equal 0 then
+        give no
+    end when
+    variable magic is (nil.std.text::from_byte with code being 137) plus "DJN" plus (nil.std.text::from_byte with code being 13) plus newline plus (nil.std.text::from_byte with code being 26) plus (nil.std.text::from_byte with code being 1)
+    give name equals digest and (nil.std.text::starts_with with s being source, prefix being magic)
+end paragraph

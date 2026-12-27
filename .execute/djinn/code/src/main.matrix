@@ -17,6 +17,8 @@ read djinn.version
 read djinn.seal
 read djinn.vault
 read djinn.warehouse
+read djinn.notes
+read djinn.vcs
 read djinn.graph
 read djinn.doc.site
 read djinn.build
@@ -24,6 +26,22 @@ read djinn.cmake
 read djinn.refactor
 read djinn.log
 read djinn.audit
+
+note suite "djinn.ci"
+rolling-version-identity begin test
+    expect (version-matches with body being "v3-rc.2" plus newline, declared being "v3-rc.2", driver being "nil")
+    expect (version-matches with body being "v3", declared being "v3", driver being "nil")
+    expect not (version-matches with body being "v3-rc.2", declared being "v3", driver being "nil")
+    expect not (version-matches with body being "v3" plus newline plus newline, declared being "v3", driver being "nil")
+    expect not (version-matches with body being "v3-rc.0", declared being "v3-rc.0", driver being "nil")
+end test
+
+note suite "djinn.ci"
+package-version-identity begin test
+    expect (version-matches with body being "v0.2.0", declared being "v0.2.0", driver being "rust")
+    expect not (version-matches with body being "v0.2.0", declared being "v0.2.1", driver being "rust")
+    expect not (version-matches with body being "0.2.0", declared being "0.2.0", driver being "rust")
+end test
 
 main returns number begin paragraph
     variable command as text is ""
@@ -36,7 +54,7 @@ main returns number begin paragraph
     when command equals "__cmake-layout" then give (inspect-run with nothing) end when
     when command equals "inspect" or command equals "check" or command equals "ci" or
          command equals "build" or command equals "test" or command equals "package" or
-         command equals "prepare" or command equals "run" or command equals "clean" then
+         command equals "prepare" or command equals "run" or command equals "clean" or command equals "live" then
         when (cmake-selected with command) then give (cmake-run with nothing) end when
     end when
 
@@ -83,6 +101,10 @@ main returns number begin paragraph
     when command equals "vault" then
         set outcome to "vault"
     end when
+    when command equals "vcs" then set outcome to "vcs" end when
+    when command equals "notes" then
+        set outcome to "notes"
+    end when
     when command equals "warehouse" then
         set outcome to "warehouse"
     end when
@@ -92,7 +114,7 @@ main returns number begin paragraph
     when command equals "doc" then
         set outcome to "doc"
     end when
-    when command equals "build" or command equals "test" or command equals "check" or command equals "run" or command equals "clean" then
+    when command equals "ci" or command equals "build" or command equals "test" or command equals "check" or command equals "run" or command equals "live" or command equals "clean" then
         set outcome to "build"
     end when
     when command equals "refactor" then
@@ -103,6 +125,8 @@ main returns number begin paragraph
     end when
 
     variable result as number is 0
+    variable subject is build audit-subject with name being "execute", version being ""
+    variable project-root as text is (find-project-root with nothing)
     switch outcome
         case "help" then
             evaluate cli-help with nothing
@@ -114,7 +138,15 @@ main returns number begin paragraph
             set result to paths-run with nothing
             stop switching
         case "inspect" then
-            set result to inspect-run with nothing
+            when (arg_count with nothing) equals 3 and (arg with index being 1) equals "--project" then
+                set project-root to build-project-root with nothing
+                set result to inspect-project with root being project-root
+            otherwise when (arg_count with nothing) equals 1 then
+                set result to inspect-run with nothing
+            otherwise
+                say "usage: djinn inspect [--project DIR]"
+                set result to 1
+            end when
             stop switching
         case "format" then
             set result to format-run with nothing
@@ -139,6 +171,12 @@ main returns number begin paragraph
                 set result to vault-run with nothing
             end when
             stop switching
+        case "vcs" then
+            set result to vcs-run with nothing
+            stop switching
+        case "notes" then
+            set result to notes-run with root being project-root
+            stop switching
         case "warehouse" then
             set result to warehouse-run with nothing
             stop switching
@@ -149,7 +187,9 @@ main returns number begin paragraph
             set result to doc-run with nothing
             stop switching
         case "build" then
-            set result to build-command-run with nothing
+            set project-root to build-project-root with nothing
+            when command equals "ci" then set subject.name to "unverified" end when
+            set result to build-command-run with root being project-root, subject being subject
             stop switching
         case "refactor" then
             set result to refactor-run with nothing
@@ -168,18 +208,17 @@ main returns number begin paragraph
     !!! audited as execute.audit.v1 records, the durable statement that something
     !!! happened.  The log level is controlled by DJINN_LOG / --verbose / --debug;
     !!! an audit is never suppressed.
-    variable project-root as text is (find-project-root with nothing)
     when project-root does not equal "" then
         evaluate log-info with root being project-root, message being ("command " plus command plus " exited " plus (formatted "{result}"))
         !!! The significant commands: those that build, test, format, refactor,
         !!! inspect, seal, or manage the vault or warehouse — they change or verify
         !!! the project, so they are audited.
         variable is-significant as boolean is no
-        when command equals "build" or command equals "test" or command equals "check" or command equals "format" or command equals "refactor" or command equals "inspect" or command equals "seal" or command equals "vault" or command equals "warehouse" then
+        when command equals "ci" or command equals "build" or command equals "test" or command equals "check" or command equals "live" or command equals "format" or command equals "refactor" or command equals "inspect" or command equals "seal" or command equals "vault" or command equals "warehouse" or command equals "audit" or command equals "notes" or command equals "vcs" or command equals "run" then
             set is-significant to yes
         end when
         when is-significant then
-            evaluate audit-event with root being project-root, event being command, project being "execute"
+            evaluate audit-event with root being project-root, event being command, subject being subject, status being result
         end when
     end when
 

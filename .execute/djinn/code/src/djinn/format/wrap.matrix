@@ -1,0 +1,148 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!!
+!!! Wrap complete, single-line Matrix expressions. Preserve the source of
+!!! each value, including nested calls, array literals and quoted operators.
+book djinn.format.wrap
+
+read nil.std.system
+read nil.std.text
+read djinn.format.profile
+
+!!! Empty results mean that this line needs context we do not have. In
+!!! particular, an unparenthesized nested call can own the next comma.
+outer-parts receives source as text, separator as text returns array of text begin paragraph
+    variable parts as array of text is []
+    variable skip as array of text is []
+    variable closers as text is ""
+    variable delimiter as text is ""
+    variable start as number is 0
+    variable i as number is 0
+    value size is nil.std.text::length with s being source
+    value width is nil.std.text::length with s being separator
+    value tick is nil.std.text::from_byte with code being 96
+    repeat while i is less than size
+        value c is nil.std.text::char_at with source, i
+        when delimiter does not equal "" then
+            when c equals delimiter then set delimiter to "" end when
+        otherwise when c equals quote or c equals tick then
+            set delimiter to c
+        otherwise when c equals "#" or c equals "!" then
+            give skip
+        otherwise when c equals "(" then
+            set closers to ")" plus closers
+        otherwise when c equals "[" then
+            set closers to "]" plus closers
+        otherwise when c equals ")" or c equals "]" then
+            when not (nil.std.text::starts_with with closers, c) then give skip end when
+            set closers to nil.std.text::substring with closers, 1, (the length of closers) minus 1
+        otherwise when closers equals "" then
+            when separator equals "," and (nil.std.text::substring with source, i, 6) equals " with " then
+                give skip
+            end when
+            when (nil.std.text::substring with source, i, width) equals separator then
+                value part is nil.std.text::trim with (nil.std.text::substring with source, start, i minus start)
+                when part equals "" then give skip end when
+                append part to parts
+                set start to i plus width
+                set i to start minus 1
+            end when
+        end when
+        set i to i plus 1
+    end repeat
+    when delimiter does not equal "" or closers does not equal "" then give skip end when
+    value last is nil.std.text::trim with (nil.std.text::substring with source, start, size minus start)
+    when last equals "" then give skip end when
+    append last to parts
+    give parts
+end paragraph
+
+matches-shape receives source as text, pattern as text returns boolean begin paragraph
+    value compiled is nil.std.text::compile_pattern with pattern
+    when compiled.is-error with nothing then give no end when
+    value hit is nil.std.text::full_match with (compiled.unwrap with nothing), source
+    when hit.is-error with nothing then give no end when
+    give (hit.unwrap with nothing).is-some with nothing
+end paragraph
+
+wrap-initializer receives line as text, indent as text, extra as number returns text begin paragraph
+    value boundary is nil.std.text::index_of with line, " with "
+    when boundary is less than 0 then give line end when
+    value head is nil.std.text::substring with line, 0, boundary plus 5
+    value name-shape is "[a-zA-Z_][a-zA-Z_0-9.-]*"
+    value header-shape is "((variable|value) " plus name-shape plus "( as " plus name-shape plus
+                          ")? is |give |set " plus name-shape plus " to )build " plus name-shape plus " with"
+    when not (matches-shape with (nil.std.text::trim_start with head), header-shape) then
+        give line
+    end when
+    value source is nil.std.text::substring with line, boundary plus 6, (the length of line) minus boundary minus 6
+    value fields is outer-parts with source, ","
+    when (the length of fields) is less than 2 then give line end when
+
+    variable names as array of text is []
+    variable values as array of text is []
+    variable widest as number is 0
+    repeat for each member in fields
+        value cut is nil.std.text::index_of with member, " being "
+        when cut is less than 1 then give line end when
+        value name is nil.std.text::trim_end with (nil.std.text::substring with member, 0, cut)
+        when not (matches-shape with name, name-shape) then give line end when
+        value rest is nil.std.text::substring with member, cut plus 7, (the length of member) minus cut minus 7
+        append name to names
+        append (nil.std.text::trim_start with rest) to values
+        when (the length of name) is greater than widest then set widest to the length of name end when
+    end repeat
+
+    value pad is indent plus (nil.std.text::pad_right with "", extra)
+    variable output as text is head
+    variable i as number is 0
+    repeat while i is less than (the length of names)
+        when i is greater than 0 then set output to output plus "," end when
+        value name is nil.std.text::pad_right with (names at i), widest
+        set output to output plus newline plus pad plus name plus " being " plus (values at i)
+        set i to i plus 1
+    end repeat
+    give output
+end paragraph
+
+wrap-give-plus receives line as text, indent as text, width as number returns text begin paragraph
+    value head is indent plus "give "
+    value start is the length of head
+    value source is nil.std.text::substring with line, start, (the length of line) minus start
+    value operands is outer-parts with source, " plus "
+    value last is (the length of operands) minus 1
+    when last is less than 1 then give line end when
+    value pad is nil.std.text::pad_right with "", start
+    variable widest as number is 0
+    variable i as number is 0
+    repeat while i is less than last
+        value size is nil.std.text::length with (operands at i)
+        !!! An oversized atomic value must not push every other operator
+        !!! past the configured column or multiply a literal's length.
+        when size is greater than widest and (start plus size plus 5) is at most width then
+            set widest to size
+        end when
+        set i to i plus 1
+    end repeat
+    variable output as text is head
+    set i to 0
+    repeat while i is less than last
+        value operand is nil.std.text::pad_right with (operands at i), widest
+        set output to output plus operand plus " plus" plus newline plus pad
+        set i to i plus 1
+    end repeat
+    give output plus (operands at last)
+end paragraph
+
+public wrap-matrix-expression receives line as text, indent as text,
+                                       style as matrix-style returns text begin paragraph
+    when (the length of line) is at most style.width then give line end when
+    when (nil.std.text::starts_with with line, indent plus "give ") and
+         not (nil.std.text::starts_with with line, indent plus "give build ") then
+        when style.wrap-plus then give (wrap-give-plus with line, indent, style.width) end when
+        give line
+    end when
+    when style.wrap-records and (nil.std.text::contains with line, " build ") then
+        give (wrap-initializer with line, indent, style.continuation)
+    end when
+    give line
+end paragraph

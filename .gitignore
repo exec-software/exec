@@ -2,13 +2,23 @@
 # Execute corp baseline.  Do not remove entries above the project marker.
 # ---------------------------------------------------------------------------
 
-# Secrets.  The sealed vault IS committed; keys never are.
+# Local private files. Only encrypted notebook objects are publishable.
 *.key
 *.pem
 *.p12
 *.pfx
 *.keystore
 *.jks
+*.p8
+*.kdbx
+*.unsealed
+.netrc
+_netrc
+.git-credentials
+id_dsa
+id_ecdsa
+id_ecdsa_sk
+id_ed25519_sk
 id_rsa
 id_ed25519
 .env
@@ -115,3 +125,21 @@ __pycache__/
 /.execute/djinn-runtime/pipeline/opencodesesh/
 __pycache__/
 *.pyc
+
+# Only the public notebook object store may travel with the warehouse.
+# The legacy vault contains local key material and a cleartext index.
+/.execute/djinn-runtime/vault/
+!/.execute/djinn-runtime/warehouse/objects/
+/.execute/djinn-runtime/warehouse/objects/*
+!/.execute/djinn-runtime/warehouse/objects/????????????????????????????????????????????????????????????????
+
+# Forge ships through the pinned installer. Only its native public history travels.
+/.execute/djinn-runtime/bin/
+/.exec/*
+!/.exec/refs/
+/.exec/refs/*
+!/.exec/refs/HEAD
+!/.exec/refs/heads/
+/.exec/refs/heads/*
+!/.exec/refs/heads/main
+!/.exec/objects/

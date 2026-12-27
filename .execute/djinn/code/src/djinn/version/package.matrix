@@ -1,12 +1,33 @@
-!!! djinn.version — placeholder; implemented next.
-!!!
 !!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
-
+!!!
+!!! A managed project has one release identity. NIL's native manifest has
+!!! no version field. Cargo supplies its own package version via metadata.
 book djinn.version
 
-read everything from nil.std.system
+read nil.std.io
+read nil.std.text
 
-public version-run returns number begin paragraph
-    say "djinn version: not implemented yet"
-    give 1
+public valid-project-version receives root as text, declared as text, driver as text returns boolean begin paragraph
+    value file-path is nil.std.io::combine with part1 being root, part2 being "version"
+    value reading is nil.std.io::read_regular_bytes with path being file-path, maximum_bytes being 256
+    when reading.is-error with nothing then give no end when
+    value body is nil.std.text::from_bytes with data being reading.unwrap with nothing
+    give (version-matches with body being body, declared being declared, driver being driver)
+end paragraph
+
+public version-matches receives body as text, declared as text, driver as text returns boolean begin paragraph
+    when body does not equal declared and body does not equal (declared plus newline) then give no end when
+    variable pattern as text is "v[1-9][0-9]*(-rc[.][1-9][0-9]*)?"
+    when driver equals "rust" then
+        !!! Cargo validates SemVer. Its resolved version must also match
+        !!! the exact text after the v before any target is compiled.
+        set pattern to "v[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]+)?"
+    otherwise when driver does not equal "nil" then
+        give no
+    end when
+    value compiled is nil.std.text::compile_pattern with pattern
+    when compiled.is-error with nothing then give no end when
+    value hit is nil.std.text::full_match with (compiled.unwrap with nothing), declared
+    when hit.is-error with nothing then give no end when
+    give (hit.unwrap with nothing).is-some with nothing
 end paragraph

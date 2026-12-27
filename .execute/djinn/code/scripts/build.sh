@@ -50,7 +50,9 @@ resolve_sdk() {
 
 # Check both the original documentation APIs and the CMake provider bridge.
 stdlib_is_capable() {
-    for api in directory_names directory_exists escape_text read_regular_bytes from_bytes to_json run_foreground; do
+    for api in directory_names directory_exists escape_text read_regular_bytes from_bytes to_json run_foreground \
+        first_match capture_named run_wait read_line_option inspect_rooted_directory is_input_terminal \
+        begin_raw read_available end_raw full_match read_verified_rooted_snapshot; do
         grep -rqs "pub fn $api" "$1" || return 1
     done
     return 0

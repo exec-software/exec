@@ -11,11 +11,11 @@ v1-rc.1     a release candidate
 v2          the next qualified release
 ```
 
-**Not semver.** There is no minor and no patch. A unit is at `v1`, then at
+The rolling scheme has no minor or patch number. A unit is at `v1`, then at
 `v2`. The number advances **per qualified release** — per release that met its
 gates — and for no other reason.
 
-## Why not semver
+## Why rolling releases use whole numbers
 
 Semver encodes a compatibility promise in the number. Across a rolling
 release where every unit is built together and tested against every other, that
@@ -36,29 +36,32 @@ A release candidate that has been a candidate for a long time is not a
 problem — it is an honest report. A `v1` whose gates were never met is a lie
 the next agent will believe.
 
-## Every unit carries one
+## What Djinn checks today
 
-A unit without a version does not build. `VERSION` at the unit root, one line,
-no leading `v` omitted, no trailing newline games:
+Each project declares a version in `djinn.<name>.nildata`. The driver
+determines which other declarations must agree. Managed NIL and Rust CI
+require a matching lowercase `version` file with an optional final newline.
 
-```
-v1-rc.1
-```
+| Project | Root file and Djinn canon | Native package metadata |
+| --- | --- | --- |
+| Rolling NIL project | `v1` or `v1-rc.1` | `nil.project.v1` has no version field. Keep SDK and dependency versions separate. |
+| Rust root package | `v0.2.0` for Forge | Cargo resolves `0.2.0` from the root manifest. Djinn checks equality after adding the leading `v`. |
+| [CMake project or unit](cmake.md) | Manifest plus exactly one `version` or `VERSION` | An uppercase `VERSION` may omit the leading `v` for a semantic version. |
+| [Existing project or unit](projects.md) | Manifest alone, or a matching `build.versionFile` | A declared file may omit the leading `v`. |
 
-`djinn inspect` fails on a missing, malformed or duplicated `VERSION`. A
-project that contains units — a toolchain, a set of grimoires — carries one per
-unit, because each is versioned on its own. That is what makes a unit a unit.
+Rolling release and candidate numbers are positive integers. Each Rust
+workspace member can carry its own package version. This first check requires
+a root package and covers the whole workspace, including members omitted
+from Cargo's default selection.
 
-## What Djinn does with it
-
-- stamps it into every artifact it builds;
-- records it in the audit log beside every gate result, so a result can be
-  attributed to an exact version;
-- refuses to publish an artifact whose source version did not advance;
-- reports, across the estate, which units moved and which did not.
+Managed NIL and Rust CI record the checked name, version and exit code in the
+local runtime audit directory. A failure before validation records an
+unverified project and omits the version. `djinn version` prints the tool
+version. Automatic artifact stamping, checks against earlier releases and
+estate-wide reports remain future work.
 
 ## Relationship to Git
 
-The tag is `v1`. The tag is cut when the gates close, not when the work feels
-done. A candidate is tagged `v1-rc.1` and superseded; candidates are not
-deleted, because nothing is fully retired.
+For a rolling unit, cut the tag `v1` once its qualification gates close. A
+candidate can be tagged `v1-rc.1` and superseded. Preserve the previous
+candidate. CI does not create tags.

@@ -33,9 +33,14 @@ def fake_sdk(root, tree=False):
     library = root / ("nilstd/src" if tree else "nilstd")
     tools.mkdir(parents=True)
     library.mkdir(parents=True)
-    (library / "prelude.ny").write_text(
-        "pub fn directory_names\npub fn directory_exists\npub fn escape_text\n"
-        "pub fn read_regular_bytes\npub fn from_bytes\npub fn to_json\npub fn run_foreground\n")
+    # Mirror the public stdlib capabilities checked by the bootstrap script.
+    apis = (
+        "directory_names", "directory_exists", "escape_text", "read_regular_bytes",
+        "from_bytes", "to_json", "run_foreground", "first_match", "capture_named",
+        "run_wait", "read_line_option", "inspect_rooted_directory", "is_input_terminal",
+        "begin_raw", "read_available", "end_raw", "full_match", "read_verified_rooted_snapshot",
+    )
+    (library / "prelude.ny").write_text("".join(f"pub fn {api}()\n" for api in apis))
     for name, code in (("nilbuild", DRIVER), ("nilcompiler", COMPILER)):
         if tree:
             (root / name).mkdir()  # Real source trees have these directories.
@@ -86,6 +91,25 @@ class NilDispatchTests(unittest.TestCase):
                 expected.append([action, "--project", str(self.manifest), "--sdk", str(sdk), *extra])
         self.assertEqual(self.calls(), expected)
 
+    def test_run_distinguishes_project_selection_from_forwarded_project_arguments(self):
+        sdk = fake_sdk(self.folder / "flat sdk")
+        self.env["NIL_SDK"] = str(sdk)
+        other = self.folder / "another app"
+        (other / ".execute/djinn-runtime/warehouse").mkdir(parents=True)
+        manifest = other / self.manifest.name
+        shutil.copyfile(self.manifest, manifest)
+        expected = []
+        for prefix in ([], ["build"]):
+            self.command(*prefix, "run", "--project", other, "--", "--project", "app option")
+            expected.append(["run", "--project", str(manifest), "--sdk", str(sdk),
+                             "--", "--project", "app option"])
+            self.command(*prefix, "run", "--", "--project", other)
+            expected.append(["run", "--project", str(self.manifest), "--sdk", str(sdk),
+                             "--", "--project", str(other)])
+            self.command(*prefix, "run", "--project", self.folder / "absent", expected=1)
+            self.command(*prefix, "run", "--project", expected=1)
+        self.assertEqual(self.calls(), expected)
+
     def test_tree_sdk_and_nested_application_precede_embedded_tool(self):
         sdk = fake_sdk(self.folder / "framework", tree=True)
         self.env["NIL_SDK"] = str(sdk)
@@ -124,7 +148,7 @@ class NilDispatchTests(unittest.TestCase):
         script = self.root / "setup.sh"
         shutil.copyfile(KIT / "setup.sh", script)
         canon = self.root / "djinn.atlas.nildata"
-        cmd = ["sh", script, "--name", "atlas"]
+        cmd = ["sh", script, "--without-forge", "--offline", "--name", "atlas"]
         subprocess.run(cmd, cwd=self.folder, env=self.env, capture_output=True, check=True)
         self.assertIn('inSourceDebug is "code"', canon.read_text())
         edited = canon.read_text().replace("v1-rc.1", "v2-rc.1")

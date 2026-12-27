@@ -1,0 +1,150 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!!
+!!! Older kits omit the Matrix profile or some of its formatting fields.
+!!! Only absence selects a default. A bad profile must stop formatting.
+book djinn.format.profile
+
+read everything from nil.std.core
+read everything from nil.std.collections
+read nil.std.io
+read nil.std.text
+read nil.std.nildata
+
+public matrix-style begin record
+    field width        as number
+    field continuation as number
+    field wrap-records as boolean
+    field wrap-plus    as boolean
+    field valid        as boolean
+end record
+
+public default-style returns matrix-style begin paragraph
+    give build matrix-style with
+        width        being 100,
+        continuation being 4,
+        wrap-records being yes,
+        wrap-plus    being yes,
+        valid        being yes
+end paragraph
+
+invalid-style receives reason as text returns matrix-style begin paragraph
+    say ("djinn format: matrix.nildata " plus reason)
+    variable style is default-style with nothing
+    set style.valid to no
+    give style
+end paragraph
+
+!!! After a failed rooted read, prove that one component is missing before
+!!! using defaults. A broken link or unreadable directory is a profile error.
+profile-absent receives root as text returns boolean begin paragraph
+    variable folder as text is root
+    variable parts as array of text is [".execute", "djinn-hoard", "standards", "profiles", "matrix.nildata"]
+    repeat for each part in parts
+        value listing is nil.std.io::directory_names with path being folder
+        when listing.is-error with nothing then give no end when
+        value names is listing.unwrap with nothing
+        variable index as number is 0
+        variable found as boolean is no
+        repeat while index is less than (vec-length with names)
+            value entry is vec-get with names, index
+            when entry.is-none with nothing then give no end when
+            when (entry.unwrap with nothing) equals part then
+                set found to yes
+                stop repeating
+            end when
+            set index to index plus 1
+        end repeat
+        when not found then give yes end when
+        set folder to nil.std.io::combine with part1 being folder, part2 being part
+        when not (nil.std.io::directory_exists with path being folder) then give no end when
+    end repeat
+    give no
+end paragraph
+
+matches-if-present receives obj as nil.std.nildata.Value, key as text,
+                            expected as text returns boolean begin paragraph
+    value result is nil.std.nildata::object_get with `value` being obj, key being key
+    when result.is-error with nothing then give no end when
+    value maybe is result.unwrap with nothing
+    when maybe.is-none with nothing then give yes end when
+    value label is nil.std.nildata::text_value with `value` being maybe.unwrap with nothing
+    when label.is-error with nothing then give no end when
+    give (label.unwrap with nothing) equals expected
+end paragraph
+
+!!! Widths are strictly positive, leaving zero as the invalid result.
+style-number receives obj as nil.std.nildata.Value, key as text,
+                      fallback as number returns number begin paragraph
+    value result is nil.std.nildata::object_get with `value` being obj, key being key
+    when result.is-error with nothing then give 0 end when
+    value maybe is result.unwrap with nothing
+    when maybe.is-none with nothing then give fallback end when
+    value member is maybe.unwrap with nothing
+    value kind is nil.std.nildata::kind with `value` being member
+    when kind.is-error with nothing then give 0 end when
+    when (kind.unwrap with nothing) does not equal "integer" then give 0 end when
+    value number-result is nil.std.nildata::as_i64 with `value` being member
+    when number-result.is-error with nothing then give 0 end when
+    give number-result.unwrap with nothing
+end paragraph
+
+public load-matrix-style receives root as text returns matrix-style begin paragraph
+    variable style is default-style with nothing
+    value base is nil.std.io::normalize with path being (nil.std.io::absolute with path being root)
+    value reading is nil.std.io::read_rooted_snapshot with root being base,
+        relative being ".execute/djinn-hoard/standards/profiles/matrix.nildata",
+        maximum_bytes being 1048576
+    when reading.is-error with nothing then
+        when profile-absent with root being base then give style end when
+        give invalid-style with reason being "must be a readable regular file of at most 1 MiB"
+    end when
+    value snapshot is reading.unwrap with nothing
+    value source is nil.std.text::from_bytes with data being snapshot.content
+    value parsed is nil.std.nildata::loads with source being source
+    when parsed.is-error with nothing then give invalid-style with reason being "is malformed" end when
+    value profile is parsed.unwrap with nothing
+    when not (matches-if-present with obj being profile, key being "schema",
+                                expected being "djinn.profile.language.v1") then
+        give invalid-style with reason being "has an invalid language profile schema"
+    end when
+    when not (matches-if-present with obj being profile, key being "language", expected being "matrix") then
+        give invalid-style with reason being "must describe Matrix"
+    end when
+    value section is nil.std.nildata::object_get with `value` being profile, key being "formatting"
+    when section.is-error with nothing then give invalid-style with reason being "must be an object" end when
+    value maybe is section.unwrap with nothing
+    when maybe.is-none with nothing then give style end when
+    value options is maybe.unwrap with nothing
+    value kind is nil.std.nildata::kind with `value` being options
+    when kind.is-error with nothing then give invalid-style with reason being "has invalid formatting" end when
+    when (kind.unwrap with nothing) does not equal "object" then
+        give invalid-style with reason being "formatting must be an object"
+    end when
+    set style.width to style-number with obj being options, key being "wrapColumn", fallback being style.width
+    when style.width is less than 1 then
+        give invalid-style with reason being "wrapColumn must be a positive integer"
+    end when
+    set style.continuation to style-number with obj being options,
+        key being "recordContinuationSpaces", fallback being style.continuation
+    when style.continuation is less than 1 or style.continuation is greater than 16 then
+        give invalid-style with reason being "recordContinuationSpaces must be an integer from 1 to 16"
+    end when
+    variable switches as array of text is ["wrapRecordInitializers", "wrapGivePlus"]
+    repeat for each key in switches
+        value result is nil.std.nildata::object_get with `value` being options, key being key
+        when result.is-error with nothing then give invalid-style with reason being "has invalid formatting" end when
+        value optional is result.unwrap with nothing
+        when optional.is-some with nothing then
+            value flag is nil.std.nildata::bool_value with `value` being optional.unwrap with nothing
+            when flag.is-error with nothing then
+                give invalid-style with reason being (key plus " must be a boolean")
+            end when
+            when key equals "wrapRecordInitializers" then
+                set style.wrap-records to flag.unwrap with nothing
+            otherwise
+                set style.wrap-plus to flag.unwrap with nothing
+            end when
+        end when
+    end repeat
+    give style
+end paragraph

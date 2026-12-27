@@ -19,6 +19,7 @@ read everything from nil.std.text
 read everything from nil.std.collections
 read everything from djinn.paths
 read djinn.graph
+read djinn.audit
 
 !!! One deviation.  Kept as a record so the report and the --json output
 !!! read from the same shape.
@@ -118,7 +119,8 @@ public check-lowercase-names receives root as text,
                 value item is vec-get with listed, index
                 consider item
                     when Option.Some holding name then begin block
-                        when not (name equals (to_lower with s being name)) and not (cmake and (cmake-project-file with name)) then
+                        !!! Cargo requires these exact on-disk names.
+                        when name does not equal "Cargo.toml" and name does not equal "Cargo.lock" and not (name equals (to_lower with s being name)) and not (cmake and (cmake-project-file with name)) then
                             append (deviation with area being "root", problem being formatted "uppercase file name '{name}'; house style is lowercase") to found
                         end when
                     end block
@@ -209,45 +211,27 @@ public check-source-copyright receives root as text,
     give found
 end paragraph
 
-!!! The warehouse must exist and hold no plaintext database.  A .json or
-!!! unsealed store in the warehouse is a finding, not a style preference.
+!!! No key is needed to check the public object's framing and ciphertext
+!!! address. Authentication of the contents belongs to notes list/open.
 public check-warehouse receives root as text,
                                 found as array of text returns array of text begin paragraph
-    variable warehouse as text is warehouse-path with root being root
+    variable warehouse is (warehouse-path with root being root)
     when not (directory-exists with path being warehouse) then
         append (deviation with area being "warehouse", problem being "the warehouse directory is missing") to found
         give found
     end when
-    value entries is directory-names with path being warehouse
-    consider entries
-        when Result.Ok holding listed then begin block
-            variable count as number is vec-length with listed
-            variable index as number is 0
-            repeat while index is less than count
-                value item is vec-get with listed, index
-                consider item
-                    when Option.Some holding name then begin block
-                        when ends_with with path being name, suffix being ".json" then
-                            append (deviation with area being "warehouse", problem being formatted "'{name}' is plaintext in the warehouse; the warehouse is sealed") to found
-                        end when
-                    end block
-                    otherwise begin block
-                        !!! Past the end, which the loop bound already prevents.
-                        variable unused as number is 0
-                    end block
-                end consider
-                set index to index plus 1
-            end repeat
-        end block
-        when Result.Error holding why then begin block
-            variable unused as number is 0
-        end block
-    end consider
+    variable issues is (warehouse-findings with root being root)
+    repeat for each issue in issues
+        append (deviation with area being "warehouse", problem being issue.message) to found
+    end repeat
     give found
 end paragraph
 
 public inspect-run returns number begin paragraph
-    variable root as text is find-project-root with nothing
+    give (inspect-project with root being (find-project-root with nothing))
+end paragraph
+
+public inspect-project receives root as text returns number begin paragraph
     when root equals "" then
         say "djinn: no .execute/ found in this directory or any parent"
         say "djinn: run ./setup.sh first, or run from inside a managed project"
