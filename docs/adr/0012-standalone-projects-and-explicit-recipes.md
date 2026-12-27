@@ -38,6 +38,19 @@ submodules independently. An offline Cargo build needs a populated cache.
 Python lock authors must include transitive dependencies. Programs run with
 the caller's permissions, so the user must trust any recipe they invoke.
 
+## Credential preflight
+
+Scanning existing repositories also covers test fixtures and documentation.
+The short provider prefix `sk-` can occur inside a word such as `task-bound`.
+Require a non-alphanumeric boundary on its left. Preserve the prior block's
+context when a streaming read splits that word.
+
+A Rust redaction test uses the fixed display text `private-display-value` as
+its first local binding. Recognize only that exact marker in that test
+context and continue checking subsequent assignments. A different value,
+a production binding or a second credential still fails. No path or file
+type is exempted from the scan.
+
 ## Verification
 
 Follow the [standalone project guide](../projects.md). From a kit checkout
@@ -56,3 +69,5 @@ mounted archives, an unstaged edit, a redacted credential finding, independent
 commands and failure propagation. They also build and test a local Rust
 workspace and install a synthetic hashed Python wheel. Check that the Rust
 tests ran on a host with Cargo and rustc available.
+The scanner suite covers the two reported false positives at read boundaries
+and checks that nearby synthetic credentials are still detected and redacted.

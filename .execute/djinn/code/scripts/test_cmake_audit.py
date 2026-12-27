@@ -111,6 +111,45 @@ class CMakeAuditTests(unittest.TestCase):
             audit_arguments(["--target", "demo", "-DCMAKE_BUILD_TYPE=Debug"])
         self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
 
+    def test_doc_slugs_and_adjacent_provider_keys(self):
+        slug = b"task-bound-native-document-open-and-save"
+        link = b"[Decision](adr/0056-prove-" + slug + b".md)"
+        self.put("docs/" + slug.decode() + ".md", link)
+        audit_tree(self.root)
+        token = b"sk" + b"-" + self.canary.encode()
+        for prefix in (b"", b'"', b"=", b"/", b"_", b"-", b" "):
+            self.refused(audit_file, self.put("guide.md", prefix + token))
+        message = self.refused(audit_file, self.put("guide.md", link + b"\n" + token))
+        self.assertIn("line 2", message)
+        self.refused(audit_arguments, ["--example", token.decode()])
+
+    def test_rust_redaction_marker_is_scoped_to_the_test_binding(self):
+        header = b"#[test]\n    fn display_errors_redact_content() {\n        let "
+        marker = b"private-display-value"
+        binding = b'secret = "' + marker + b'";'
+        sample = header + binding + b"\n    }\n"
+        audit_file(self.put("main.rs", sample))
+        for name, data in (("app.rs", binding), ("guide.md", sample),
+                           ("test.rs", sample.replace(b"redact", b"load")),
+                           ("main.rs", sample.replace(marker, self.canary.encode())),
+                           ("main.rs", sample.replace(b"secret", b"token")),
+                           ("main.rs", sample.replace(b"#[test]", b"")),
+                           ("main.rs", sample.replace(binding, binding + b' let token = "' +
+                                                      self.canary.encode() + b'";'))):
+            self.refused(audit_file, self.put(name, data))
+
+    def test_context_at_block_and_overlap_boundaries(self):
+        slug = b"task-bound-native-document-open-and-save"
+        header = b"#[test]\nfn redact_text() {\n    let "
+        sample = header + b'secret = "' + b'private-display-value";\n}\n'
+        for end in (8192, 8192 + GATE["_BLOCK"]):
+            for edge in (end, end - GATE["_OVERLAP"]):
+                for prefix, value in ((2, slug), (len(header), sample)):
+                    data = b" " * (edge - prefix) + value + b" " * GATE["_BLOCK"]
+                    audit_file(self.put("example.rs", data))
+            data = b" " * (end - 2) + b"sk" + b"-" + self.canary.encode()
+            self.refused(audit_file, self.put("example.rs", data))
+
     def test_markers_across_read_boundaries_and_nul_bytes(self):
         for boundary in (8192, 8192 + 128 * 1024):
             with self.subTest(boundary=boundary):

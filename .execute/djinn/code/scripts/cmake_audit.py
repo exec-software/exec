@@ -1,5 +1,5 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
-"""Read-only credential preflight for local CMake inputs, including source units."""
+"""Read-only credential preflight for Djinn project and source package inputs."""
 
 from contextlib import contextmanager
 import os
@@ -25,11 +25,15 @@ _PROVIDER = re.compile(
     rb"gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{22}"
     rb"|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}"
     rb"|xox[baprs]-[a-zA-Z0-9-]{12}|(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16}"
-    rb"|glpat-[A-Za-z0-9_-]{20}|npm_[A-Za-z0-9]{32}|sk-[a-zA-Z0-9_-]{24}"
+    rb"|glpat-[A-Za-z0-9_-]{20}|npm_[A-Za-z0-9]{32}"
+    rb"|(?<![a-zA-Z0-9])sk-[a-zA-Z0-9_-]{24}"
 )
 _BEARER = re.compile(rb"(?i)\bbearer[ \t]{1,16}[a-z0-9._~+/-]{16,1024}")
 _TOKEN = re.compile(
     rb"""(?i)\b(?:token|secret)['"]?\s{0,32}[:=]\s{0,32}['"]([a-z0-9._~+/-]{16,1024})['"]"""
+)
+_RUST_REDACTION_TEST = re.compile(
+    rb"#\[test\]\s{1,32}fn\s{1,8}\w{0,96}redact\w{0,64}\(\)\s{0,16}\{\s{1,32}let \Z"
 )
 _PEM = re.compile(rb"-----BEGIN (?:[A-Z0-9]{1,40} ){0,4}PRIVATE KEY(?: BLOCK)?-----")
 _URL = re.compile(
@@ -59,12 +63,24 @@ def _literal(value: bytes) -> bool:
             and bool(value.strip(b"*")))
 
 
-def _finding(data: bytes, *, config=False):
+def _finding(data: bytes, *, config=False, rust=False, previous=0):
     for rule, kind in ((_PROVIDER, "provider token"), (_PEM, "private key"),
-                       (_BEARER, "bearer token"), (_TOKEN, "credential assignment")):
-        match = rule.search(data)
-        if match:
-            return kind, match.start()
+                       (_BEARER, "bearer token")):
+        for match in rule.finditer(data):
+            # Reconsider split matches, but never reinterpret the start of the
+            # overlapping window as a new word boundary in already checked text.
+            if match.end() > previous:
+                return kind, match.start()
+    for match in _TOKEN.finditer(data):
+        if match.end() <= previous:
+            continue
+        # A known display sentinel is the first binding of a Rust redaction
+        # test. Keep scanning the rest of the line, including other bindings.
+        if (rust and match[1] == b"private-display-value"
+                and match[0].startswith(b'secret = "')
+                and _RUST_REDACTION_TEST.search(data[max(0, match.start() - 320):match.start()])):
+            continue
+        return "credential assignment", match.start()
     for match in _URL.finditer(data):
         if not match["password"].startswith((b"$", b"{", b"<")):
             return "credential in URL", match.start()
@@ -117,7 +133,7 @@ def _scan(fd: int, path: Path) -> None:
             raise ValueError("CMake audit: input changed during scan")
         # Common UTF-16 project files have NULs between their ASCII code units.
         block = tail + part.replace(b"\0", b"")
-        result = _finding(block, config=config)
+        result = _finding(block, config=config, rust=path.suffix == ".rs", previous=len(tail))
         if result:
             kind, offset = result
             number = line + block.count(b"\n", 0, offset)
