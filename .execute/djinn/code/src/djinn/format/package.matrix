@@ -2,28 +2,10 @@
 !!!
 !!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 !!!
-!!! The formatter reads a source file, applies the rules of its language
-!!! profile (djinn-hoard/standards/profiles/<lang>.nildata), and writes the
-!!! result back.  It is the mechanical half of the standard: the prose in
-!!! languages/<lang>.md is the authority, and the formatter is how the rules
-!!! hold without anybody arguing about them on every project.
-!!!
-!!! What the formatter does today, per the profiles:
-!!!
-!!!   - trailing whitespace is trimmed from every line (both languages).
-!!!   - a final newline is ensured (the estate's .editorconfig).
-!!!   - Matrix (blocky): a paragraph's parameter list that runs past the wrap
-!!!     column is wrapped one parameter per line, indented one level, with the
-!!!     parameters kept in step so the block holds together.
-!!!   - Ny (modified K&R): the same parameter wrap, one per line, aligned.
-!!!
-!!! The wrap column is 100.  It is a profile value, not a hardcoded one; the
-!!! profiles carry it so a project may widen or narrow it.
-!!!
-!!! What the formatter does NOT do yet: re-indent existing blocks, align
-!!! record-field columns across a run, or reorder declarations.  Those land as
-!!! the profiles grow; the formatter applies what the profiles state and nothing
-!!! more, because a formatter that guesses is a formatter people turn off.
+!!! Matrix formatting uses the selected project's language profile. Keep
+!!! declarations, record fields, choice variants, record initializers and
+!!! return expressions aligned without reindenting unrelated blocks.
+!!! Ny retains its own parameter wrap.
 
 book djinn.format
 
@@ -33,13 +15,10 @@ read everything from nil.std.core
 read everything from nil.std.collections
 read everything from nil.std.io
 read everything from djinn.paths
+read djinn.format.profile
+read djinn.format.wrap
 
-!!! The wrap column: a line past this width that carries a parameter list is
-!!! wrapped.  A profile value; 100 is the house default.
-constant FORMAT_WRAP_COLUMN as number is 100
-
-!!! The indent step: two spaces, both languages.
-constant FORMAT_INDENT as text is "  "
+constant NY_WRAP_COLUMN as number is 100
 
 !!! --- Whitespace: trim and final newline ------------------------------------
 
@@ -49,23 +28,18 @@ public normalize-whitespace receives source as text returns text begin paragraph
     variable lines is nil.std.text::split_lines with s being source
     variable result as text is ""
     variable count is vec-length with lines
+    variable pending as text is ""
     variable i as number is 0
     repeat while i is less than count
-        variable line-result is vec-get with lines, i
-        variable line as text is ""
-        consider line-result
-            when Option.Some holding ln then begin block
-                set line to ln
-            end block
-            otherwise begin block
-                variable unused is 0
-            end block
-        end consider
-        !!! Trim trailing whitespace (spaces and tabs at the end).
-        set line to trim-trailing with input being line
-        !!! Skip a blank line that would double up at the very end.
-        when not (line equals "" and i is greater than 0 and i equals (count minus 1)) then
-            set result to result plus line plus newline
+        value item is vec-get with lines, i
+        value line is trim-trailing with input being (item.unwrap with nothing)
+        !!! split_lines includes the empty final item after a newline.
+        !!! Keep internal blank lines only when another source line follows.
+        when line equals "" then
+            set pending to pending plus newline
+        otherwise
+            set result to result plus pending plus line plus newline
+            set pending to ""
         end when
         set i to i plus 1
     end repeat
@@ -104,7 +78,7 @@ end paragraph
 !!!
 !!! Only the parameter list is wrapped; the body is untouched.  A declaration
 !!! that already fits stays on one line.
-public wrap-matrix-parameters receives line as text, indent as text returns text begin paragraph
+public wrap-matrix-parameters receives line as text, width as number returns text begin paragraph
     !!! Find the parameter list: between "receives " and " returns ".
     variable rec-start is nil.std.text::index_of with s being line, needle being "receives "
     when rec-start is less than 0 then
@@ -115,7 +89,7 @@ public wrap-matrix-parameters receives line as text, indent as text returns text
         give line
     end when
     !!! The whole line already fits: leave it.
-    when (nil.std.text::length with s being line) is at most FORMAT_WRAP_COLUMN then
+    when (nil.std.text::length with s being line) is at most width then
         give line
     end when
     !!! Split the parameter list on ", " and wrap one per line.
@@ -172,7 +146,7 @@ public wrap-ny-parameters receives line as text, indent as text returns text beg
     when paren-open is less than 0 then
         give line
     end when
-    when (nil.std.text::length with s being line) is at most FORMAT_WRAP_COLUMN then
+    when (nil.std.text::length with s being line) is at most NY_WRAP_COLUMN then
         give line
     end when
     !!! Find the matching close paren (the last ")" before the return type).
@@ -208,7 +182,7 @@ end paragraph
 !!! Read a source file, apply its language's rules, write it back.  Returns the
 !!! number of lines changed, or -1 when the file could not be read.  A file that
 !!! is already conforming is left byte-identical (no rewrite).
-public format-file receives path as text returns number begin paragraph
+public format-file receives path as text, style as matrix-style returns number begin paragraph
     variable reading is read-text with path being path
     when reading.is-error with nothing then
         give minus 1
@@ -236,7 +210,7 @@ public format-file receives path as text returns number begin paragraph
     variable changed as number is 0
 
     when language equals "matrix" then
-        variable block-result as format-result is (format-matrix-blocks with lines being lines, count being count)
+        variable block-result as format-result is (format-matrix-blocks with lines being lines, count being count, style being style)
         set output to block-result.output
         set changed to block-result.changed
     otherwise
@@ -271,13 +245,11 @@ public format-file receives path as text returns number begin paragraph
     !!! Ensure a single final newline (normalize-whitespace handles the rest).
     set output to (normalize-whitespace with source being output)
 
-    !!! Write back only when something changed.
-    when changed is greater than 0 then
-        variable written is write-text with path being path, content being output
-        when written.is-error with nothing then
-            give minus 1
-        end when
-    end when
+    !!! Whitespace by itself may be the only edit.
+    when output equals source then give 0 end when
+    when changed equals 0 then set changed to 1 end when
+    variable written is write-text with path being path, content being output
+    when written.is-error with nothing then give minus 1 end when
     give changed
 end paragraph
 
@@ -310,12 +282,23 @@ public format-run returns number begin paragraph
         set target to arg with index being 1
     end when
 
+    !!! Validate once before rewriting any file in a tree. A standalone Ny
+    !!! request remains independent of the project's Matrix settings.
+    variable style is default-style with nothing
+    when target equals "" or (nil.std.text::ends_with with target, ".matrix") then
+        set style to load-matrix-style with root being root
+        when not style.valid then give 1 end when
+    end when
     variable changed-files as number is 0
     variable checked as number is 0
 
     when target does not equal "" then
         !!! One file.
-        variable changed is (format-file with path being target)
+        variable changed is (format-file with path being target, style being style)
+        when changed is less than 0 then
+            say ("djinn format: could not read or write " plus target)
+            give 1
+        end when
         when changed is greater than 0 then
             say (formatted "formatted {target} ({changed} line(s) changed)")
             set changed-files to 1
@@ -336,7 +319,11 @@ public format-run returns number begin paragraph
         set files to (collect-source-files with dir being code-dir)
         set checked to the length of files
         repeat for each file in files
-            variable changed is (format-file with path being file)
+            variable changed is (format-file with path being file, style being style)
+            when changed is less than 0 then
+                say ("djinn format: could not read or write " plus file)
+                give 1
+            end when
             when changed is greater than 0 then
                 say (formatted "formatted {file}")
                 set changed-files to changed-files plus 1
@@ -573,7 +560,7 @@ public format-result begin record
 end record
 
 public format-matrix-blocks receives lines as vec of text,
-                                     count as number returns format-result begin paragraph
+                                     count as number, style as matrix-style returns format-result begin paragraph
     variable output as text is ""
     variable changed as number is 0
     variable i as number is 0
@@ -592,10 +579,10 @@ public format-matrix-blocks receives lines as vec of text,
 
         variable is-block-start as boolean is no
         when not (is-comment-line with line being line) then
-            when nil.std.text::contains with s being line, needle being "begin record" then
+            when nil.std.text::ends_with with line, "begin record" then
                 set is-block-start to yes
             end when
-            when nil.std.text::contains with s being line, needle being "begin choice" then
+            when nil.std.text::ends_with with line, "begin choice" then
                 set is-block-start to yes
             end when
         end when
@@ -651,7 +638,13 @@ public format-matrix-blocks receives lines as vec of text,
         otherwise
             variable original as text is line
             variable indent as text is leading-indent with input being line
-            set line to (wrap-matrix-parameters with line being line, indent being indent)
+            when not (is-comment-line with line being line) then
+                when nil.std.text::ends_with with line, "begin paragraph" then
+                    set line to (wrap-matrix-parameters with line being line, width being style.width)
+                otherwise
+                    set line to (wrap-matrix-expression with line, indent, style)
+                end when
+            end when
             when line does not equal original then
                 set changed to changed plus 1
             end when
@@ -659,7 +652,8 @@ public format-matrix-blocks receives lines as vec of text,
             set i to i plus 1
         end when
     end repeat
-    variable result as format-result is build format-result with output being output, changed being changed
+    variable result as format-result is build format-result with
+        output  being output,
+        changed being changed
     give result
 end paragraph
-

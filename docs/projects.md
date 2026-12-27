@@ -53,7 +53,9 @@ djinn="$KIT/.execute/djinn.an"
 `inspect` and `check` create no project files. Neither command runs application
 code. `package` does not install anything, run the project, or publish output.
 An undeclared action fails. Use separate explicit steps in automation.
-The combined `ci` verb belongs to CMake.
+The `project` and `project-unit` drivers have no combined `ci` action.
+See [CMake](cmake.md) and [managed NIL and Rust](bootstrap.md) for their
+driver-specific CI workflows.
 
 ## Keep existing metadata and independent units
 

@@ -1,42 +1,34 @@
 # Charter — what Djinn is
 
-Djinn is the **one managed pipeline** for every Execute project. It is cloned
-in, it generates `.djinn/`, and from then on it owns the parts of a project
-that every project has and no project should answer differently.
+Djinn supplies a common command for Execute projects. A starter checkout
+ships the tools under `.execute/`. An existing project can use a trusted
+external kit and keep its own source layout.
 
 ## What it owns
 
 | Concern | What Djinn does |
 | --- | --- |
-| **Build** | one build system for every language, replacing per-project CMake / SCons / shell |
+| **Build** | select the declared driver and run its compiler, test runner or recipe |
 | **Naming** | enforces `exec-<project>-<area>-<subsystem>` |
 | **Version** | every unit carries an Execute version number, and Djinn refuses a build without one |
 | **Documentation** | generates it, and fails the gate when it has rotted |
-| **Secrets** | the vault — sealed in-repo storage, and the scan that keeps real keys out |
-| **Scanning** | lean, explicit, hack-free, no vendored surprises, no known-vulnerable dependency |
-| **The void** | `devnull/` — temporary clones, scratch, trash |
+| **Secrets** | private IP notebooks and credential scans for builds and Git |
+| **Scanning** | check recognizable credentials in source inputs and staged Git content |
+| **The void** | `.execute/djinn-void/` for temporary clones, build output and scratch files |
 | **Audit** | every gate, scan and decision is logged, testable and replayable |
 
-## The microservice idea, applied to a repository
+## Project units
 
-Large projects are built out of individually managed units that together make
-the whole. We exploit Git to do it: a unit is a repository, the void is where
-units are cloned on demand, and the managed pipeline is what lets a tree of
-independently versioned units build as one thing. This is the
-microservice-architecture insight pointed at source layout rather than at
-running services.
-
-The consequence that matters: **a unit must be buildable alone.** If it only
-builds inside the parent tree, it is not a unit.
+A unit has its own manifest and version. Some units are independent Git
+repositories. Others share a parent checkout. A CMake source unit can be
+inspected and packaged on its own while using its parent's build graph for
+compilation and tests. See [CMake](cmake.md) and [existing projects](projects.md).
 
 ## Rolling release
 
-All of our software builds on each other and works together. Much of it is a
-subsystem of Anomalous — which has a genuinely unusual way of looking at
-programs and data, with its own packaging and update system, and which is not
-like anything the current generation of operating systems offers. Djinn's
-version discipline exists to make a rolling release across that estate
-tractable: one whole number per unit, advancing per qualified release.
+The rolling scheme advances each unit by one whole number for a qualified
+release. Projects that already use semantic versions can keep them with a
+compatible driver. See [versioning](versioning.md).
 
 ## What it refuses to be
 
@@ -44,9 +36,9 @@ tractable: one whole number per unit, advancing per qualified release.
   orchestrates; it does not compile.
 - **Not a package manager.** The void clones; Enigma stores; neither resolves
   a dependency graph for a foreign ecosystem.
-- **Not a secret manager for high-risk material.** The vault holds what must
-  stay hidden but is *not* high-risk, *not* IP and *not* PII. The boundary is
-  in `docs/secrets.md` and it is drawn tightly on purpose.
+- **Private notebooks have a narrow scope.** Proprietary notes may travel as
+  authenticated ciphertext through `djinn notes`. Keep credentials, keys and
+  personal data out of Git. See [the security workflow](secrets.md).
 - **Not Unreal Build Tool, and not a JetBrains project.** Those are the
   comparison for *what a managed project feels like*, in theory and concept.
   We are not reproducing their design.
@@ -54,11 +46,5 @@ tractable: one whole number per unit, advancing per qualified release.
 
 ## Surfaces
 
-One core, three faces:
-
-- **CLI** — `djinn`, the primary surface, and the one CI uses.
-- **GUI** — a wrapper over the same core using NIL's native UI kits.
-- **Dashboard** — the unified view across every managed project in the estate.
-
-The CLI is primary because CI has no other option, and because a surface that
-cannot be scripted cannot be audited.
+The CLI is the current interface for maintainers and automation. A native
+GUI and a shared dashboard remain on the roadmap.

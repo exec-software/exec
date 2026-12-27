@@ -77,8 +77,7 @@ public log-line receives root as text, level as number, message as text returns 
         give no
     end when
     variable logs-dir is (logs-path with root being root)
-    variable made is create-directory-all with path being logs-dir
-    when made.is-error with nothing then
+    when not (prepare-runtime-area with root being root, folder being logs-dir) then
         give no
     end when
     !!! The log file: one per run, named by the epoch at the run's start.  A run
@@ -94,13 +93,17 @@ public log-line receives root as text, level as number, message as text returns 
         set level-name to "ERROR"
     end when
     variable line as text is (formatted "{stamp} {level-name} {message}") plus newline
-    !!! Append to the log file (create it if absent).
-    variable existing is read-text with path being log-path
+    !!! Read and publish regular files only. Never follow a checkout's log
+    !!! link or mutate an existing hard-linked destination in place.
     variable content as text is ""
-    when not existing.is-error with nothing then
-        set content to existing.unwrap with nothing
+    when exists with path being log-path then
+        variable existing is nil.std.io::read_regular_bytes with path being log-path, maximum_bytes being 16777216
+        when existing.is-error with nothing then
+            give no
+        end when
+        set content to nil.std.text::from_bytes with data being existing.unwrap with nothing
     end when
-    variable written is write-text with path being log-path, content being (content plus line)
+    variable written is write-bytes-atomic with path being log-path, content being (nil.std.text::to_bytes with s being (content plus line)), replace being yes
     when written.is-error with nothing then
         give no
     end when
@@ -135,10 +138,16 @@ end paragraph
 !!! durable statement that something happened: the event, the project, and the
 !!! stamp.  Audits are never suppressed by the log level; an action that changed
 !!! the project is recorded whether or not anyone is watching.
-public audit-event receives root as text, event as text, project as text returns boolean begin paragraph
+!!! The build fills these fields only after the selected canon passes the
+!!! shared checks. An early failure must not record unvalidated input.
+public audit-subject begin record
+    field name as text
+    field version as text
+end record
+
+public audit-event receives root as text, event as text, subject as audit-subject, status as number returns boolean begin paragraph
     variable audits-dir is (audits-path with root being root)
-    variable made is create-directory-all with path being audits-dir
-    when made.is-error with nothing then
+    when not (prepare-runtime-area with root being root, folder being audits-dir) then
         give no
     end when
     !!! The audit file: named by the event and the epoch stamp, so events do not
@@ -152,9 +161,15 @@ public audit-event receives root as text, event as text, project as text returns
     variable content as text is ""
     set content to content plus "schema is " plus q plus "execute.audit.v1" plus q plus newline
     set content to content plus "event is " plus q plus event plus q plus newline
-    set content to content plus "project is " plus q plus project plus q plus newline
+    set content to content plus "project is " plus q plus subject.name plus q plus newline
+    when event equals "ci" then
+        when subject.version does not equal "" then
+            set content to content plus "version is " plus q plus subject.version plus q plus newline
+        end when
+        set content to content plus "exitCode is " plus (formatted "{status}") plus newline
+    end when
     set content to content plus "stamp is " plus q plus (formatted "{stamp}") plus q plus newline
-    variable written is write-text with path being audit-path, content being content
+    variable written is write-bytes-atomic with path being audit-path, content being (nil.std.text::to_bytes with s being content), replace being no
     when written.is-error with nothing then
         give no
     end when

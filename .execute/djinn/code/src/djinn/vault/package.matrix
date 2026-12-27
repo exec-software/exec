@@ -2,10 +2,8 @@
 
 !!! djinn.vault — the sealed store: encrypted files and directories at rest.
 !!!
-!!! `djinn seal` seals a file or directory into the vault; `djinn vault`
-!!! inspects and manages it.  The vault is where encrypted data lives in a
-!!! public tree looking like ordinary operating files, with the devs holding the
-!!! key to decrypt what is private (the hoard layout's Enigma stripe).
+!!! Legacy local-only format. Its plaintext index exposes entry names and
+!!! content digests. IP notes use djinn.notes and never share this index.
 !!!
 !!! The vault rests on the two layers beneath it:
 !!!
@@ -97,7 +95,11 @@ end paragraph
 !!! key, the nonce, and the ciphertext — or an empty sealed entry on failure.
 public seal-entry receives payload-hex as text,
                            vault-key-hex as text returns sealed-entry begin paragraph
-    variable result as sealed-entry is build sealed-entry with wrapped-key being "", nonce being "", ciphertext being "", digest being ""
+    variable result as sealed-entry is build sealed-entry with
+        wrapped-key being "",
+        nonce       being "",
+        ciphertext  being "",
+        digest      being ""
 
     variable digest is (entry-digest with payload-hex being payload-hex)
     when digest equals "" then
@@ -176,7 +178,7 @@ public vault-run returns number begin paragraph
     when sub equals "list" then
         give (vault-list-run with nothing)
     end when
-    say "usage: djinn vault <init|unlock|list> [--vault <dir>]"
+    say "usage: djinn vault init --vault <private-dir> | unlock|list [--vault <dir>]"
     say "       init and unlock seal and open the vault's root key (djinn seal drives them);"
     say "       list enumerates the sealed entries (names and content-addresses only)."
     give 1
@@ -223,7 +225,7 @@ end paragraph
 
 !!! --- Splitting, over a type Matrix owns ------------------------------------
 !!!
-!!! WORKAROUND (nathan.md [NIL Framework]): nil.std.text's split and
+!!! NIL Framework compatibility: nil.std.text's split and
 !!! split_lines return a vec<text>, and a Matrix paragraph cannot index or
 !!! measure an Ny generic — so they are unusable here.  This splitter is
 !!! re-implemented over `array of text`, the type Matrix owns, the same way
@@ -261,18 +263,32 @@ end paragraph
 
 !!! One entry as a single line: name|digest|wrapped-key|nonce|ciphertext-path.
 public format-entry-line receives entry as vault-entry-record returns text begin paragraph
-    give (entry.name plus "|") plus (entry.digest plus "|") plus (entry.wrapped-key plus "|") plus (entry.nonce plus "|") plus entry.ciphertext-path
+    give (entry.name plus "|")        plus
+         (entry.digest plus "|")      plus
+         (entry.wrapped-key plus "|") plus
+         (entry.nonce plus "|")       plus
+         entry.ciphertext-path
 end paragraph
 
 !!! One line back into a record.  A malformed line yields an empty record (name
 !!! empty), which the caller skips.
 public parse-entry-line receives line as text returns vault-entry-record begin paragraph
-    variable empty as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
+    variable empty as vault-entry-record is build vault-entry-record with
+        name            being "",
+        digest          being "",
+        wrapped-key     being "",
+        nonce           being "",
+        ciphertext-path being ""
     variable parts is (split-on with input being line, separator being "|")
     when (the length of parts) is less than 5 then
         give empty
     end when
-    variable result as vault-entry-record is build vault-entry-record with name being (parts at 0), digest being (parts at 1), wrapped-key being (parts at 2), nonce being (parts at 3), ciphertext-path being (parts at 4)
+    variable result as vault-entry-record is build vault-entry-record with
+        name            being (parts at 0),
+        digest          being (parts at 1),
+        wrapped-key     being (parts at 2),
+        nonce           being (parts at 3),
+        ciphertext-path being (parts at 4)
     give result
 end paragraph
 
@@ -336,7 +352,12 @@ public store-entry receives vault-dir as text,
                             name as text,
                             payload-hex as text,
                             vault-key-hex as text returns vault-entry-record begin paragraph
-    variable result as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
+    variable result as vault-entry-record is build vault-entry-record with
+        name            being "",
+        digest          being "",
+        wrapped-key     being "",
+        nonce           being "",
+        ciphertext-path being ""
 
     variable digest is (entry-digest with payload-hex being payload-hex)
     when digest equals "" then
@@ -364,7 +385,12 @@ public store-entry receives vault-dir as text,
     end when
 
     !!! Record it in the index and save.
-    variable new-entry as vault-entry-record is build vault-entry-record with name being name, digest being digest, wrapped-key being entry.wrapped-key, nonce being entry.nonce, ciphertext-path being ct-path
+    variable new-entry as vault-entry-record is build vault-entry-record with
+        name            being name,
+        digest          being digest,
+        wrapped-key     being entry.wrapped-key,
+        nonce           being entry.nonce,
+        ciphertext-path being ct-path
     variable entries is (load-entries with vault-dir being vault-dir)
     append new-entry to entries
     when not (save-entries with vault-dir being vault-dir, entries being entries) then
@@ -382,7 +408,12 @@ end paragraph
 !!! Find a stored entry by name, or an empty record when there is none.
 public find-entry receives vault-dir as text,
                            name as text returns vault-entry-record begin paragraph
-    variable empty as vault-entry-record is build vault-entry-record with name being "", digest being "", wrapped-key being "", nonce being "", ciphertext-path being ""
+    variable empty as vault-entry-record is build vault-entry-record with
+        name            being "",
+        digest          being "",
+        wrapped-key     being "",
+        nonce           being "",
+        ciphertext-path being ""
     variable entries is (load-entries with vault-dir being vault-dir)
     repeat for each entry in entries
         when entry.name equals name then
@@ -413,12 +444,16 @@ public load-entry receives vault-dir as text,
     when reading.is-error with nothing then
         give ""
     end when
-    !!! WORKAROUND (nathan.md [NIL Framework]): read_bytes returns an array<u8>,
+    !!! NIL Framework compatibility: read_bytes returns an array<u8>,
     !!! and Matrix cannot carry a byte vector across a function boundary, so the
     !!! ciphertext is hex-encoded here to reach the hex decrypt interface.  When
     !!! Matrix can carry a byte vector, this round trip goes away.
     variable ciphertext-hex is (hex-encode with data being vec-from with elements being reading.unwrap with nothing)
-    variable sealed as sealed-entry is build sealed-entry with wrapped-key being entry.wrapped-key, nonce being entry.nonce, ciphertext being ciphertext-hex, digest being entry.digest
+    variable sealed as sealed-entry is build sealed-entry with
+        wrapped-key being entry.wrapped-key,
+        nonce       being entry.nonce,
+        ciphertext  being ciphertext-hex,
+        digest      being entry.digest
     give (open-entry with entry being sealed, vault-key-hex being vault-key-hex)
 end paragraph
 
@@ -438,5 +473,3 @@ public verify-entry receives vault-dir as text,
     end when
     give false
 end paragraph
-
-

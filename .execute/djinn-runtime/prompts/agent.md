@@ -13,92 +13,62 @@ Treat this directory as a harness, not as a pile of files. It already knows
 what it is, what it builds with, what it may not contain, and what it has
 already decided. Your first job is to *read what it knows*, not to infer it.
 
-Concretely: the layout is load-bearing. Where a file sits declares what it is.
-Putting a log in `code/`, a binary in `origin/`, or a build artifact anywhere
-but `temp/` is not untidy — it breaks the checks, the audit trail and the
-cleanup rules, because each of those reads the layout as truth.
+## Start with the project
 
-## Read these first, in this order
+Read `.execute-adam/seed.md`, `docs/agents.md`, `docs/layout.md`,
+`docs/vcs.md`, `docs/secrets.md` and `docs/roadmap.md`. The root
+`djinn.<project>.nildata` declares project policy. Check `build.driver`
+before choosing commands. See `docs/cmake.md` for CMake and `docs/projects.md`
+for existing projects and explicit recipes. For managed NIL, find the entry
+point and module search roots in `nil.project.nildata`. Language profiles live
+in `.execute/djinn-hoard/standards/`.
 
-1. `seed.md` — the whole picture, written so you can reconstruct it cold.
-2. `docs/agents.md` — **the rules you are bound by.** Not advice.
-3. `docs/layout.md` — where everything goes and why.
-4. `docs/roadmap.md` — what is done, what is next, what is deferred.
-5. `.djinn/canon/project.nildata` — this project's declared form.
-6. `standards/` — the coding standard for every language you will touch.
-
-Do not skip 2. Most of what it contains was paid for with a wasted day.
-
-## The layout, in one screen
-
-| Path | Holds | You may write here |
-| --- | --- | --- |
-| `code/` | the project's own source | yes |
-| `docs/` | the project's documents | yes |
-| `libs/` | libraries depended on and built against | via the tool |
-| `logs/` | the project's own logs | yes |
-| `standards/` | inherited coding standards | only to propagate upstream |
-| `.djinn/canon/` | the declared form | via the tool |
-| `.djinn/origin/` | **source** for tools and supporting tools | **source only — never a binary** |
-| `.djinn/temp/` | **all build output** | via the tool |
-| `.djinn/devnull/` | the void — temp clones, scratch, trash | **put your temporary files here** |
-| `.djinn/audits/` | the audit trail, append-only | via the tool |
-| `.djinn/logs/` | the runtime's internal logs | via the tool |
-| `.djinn/vault/` | sealed secrets | via the tool |
-
-**Temporary files go in `.djinn/devnull/`.** Not `/tmp`, not the project root,
-not beside the file you are editing. The void exists so that scratch has a home
-that is ignored, cleanable and auditable.
-
-## The tools
-
-Everything is one command. `djinn --help` is authoritative; this is the shape:
-
-| Command | Does |
+| Path | Purpose |
 | --- | --- |
-| `djinn project info` | what this project is, per canon |
-| `djinn inspect` | the full check — standards, copyright, naming, layout, secrets, dependencies. **This is what CI runs.** |
-| `djinn format` | apply the language profiles |
-| `djinn build` | build, into `temp/`, per build type |
-| `djinn scan` | the security scan on its own |
-| `djinn vault` | seal, unseal, list |
-| `djinn void` | list and clean the void |
-| `djinn vcs` | version control, backend-agnostic |
-| `djinn docs` | render the documents |
-| `djinn audit` | read the audit trail |
+| `.execute/djinn.an` | The bundled Djinn command. Use a trusted build with its providers. |
+| `.execute/djinn-void/` | Ignored scratch files and unit clones. |
+| `.execute/djinn-runtime/bin/` | Local support tools installed by setup. |
+| `.execute/djinn-runtime/audits/` and `logs/` under the runtime | Local audit records and diagnostics. |
+| `.exec/` | Public Forge history. Let Djinn manage it. |
 
-Two rules about the tools:
+## Version control for agents
 
-- **Never shell out to `git` directly.** Use `djinn vcs`. The estate is
-  migrating to Forge and every direct call makes that harder.
-- **Never hand-roll a build.** No ad-hoc CMake, no SCons, no shell script that
-  compiles something. One build system is the point of this repository.
+Use `djinn vcs` for repository operations. Start with `identify`, `status` and
+`conflicts`. Use `--project DIR` before the verb to select a checkout. The
+response is JSON. `conflicts --children DIR` checks direct child repositories
+once. Exit 2 means unresolved paths and exit 1 means the scan was incomplete.
+Inspect every repository before integrating. Add `--notify` for a local count
+alert when requested.
 
-## What will fail the gate
+Use `vcs stage -- PATH ...` and inspect `vcs diff --staged`. To record Forge
+history, use `vcs snapshot -m MESSAGE` after staging. This adds the native
+snapshot to the Git index. Review it, run `djinn audit --staged` and use
+`vcs commit -m MESSAGE` for the separate Git commit. Publication and review
+creation are explicit operations. Preserve unrelated changes and obtain the
+appropriate authorization before sharing anything. Do not treat compressed
+Forge objects as private. Keep production IP out during evaluation.
 
-Run `djinn inspect` before you call anything done. It fails on:
+Use `vcs --backend forge verify` for a native integrity check and
+`vcs --backend forge export DIR` for recovery to a new directory. Compare
+bytes and executable flags with the matching Git tree. Neither operation
+replaces the staged audit.
 
-- a missing or malformed `VERSION`;
-- a source file without the Execute copyright;
-- a `.json` / `.yaml` / `.toml` config that is not a declared exception
-  (configuration is **nildata**);
-- a credential-shaped string anywhere in the tree;
-- a binary in `origin/`;
-- build output outside `temp/`;
-- a repository name that does not fit `exec-<project>-<area>-<subsystem>`;
-- a language in use with no profile in `standards/languages/`.
+## Before reporting success
 
-That last one is not a trap. **If you use a language that has no profile,
-write one.** A stub recording the three decisions you actually made beats no
-document.
+- `djinn inspect` checks conformance with the starter.
+- `djinn audit --detectors secrets` checks working files. The staged gate
+  checks Git's actual blobs, including compressed Forge content.
+- Use `djinn ci` for managed NIL, Rust and CMake projects. Generic projects
+  run separate declared actions. Follow the selected driver's guidance.
+- If a language lacks a profile, follow the propagation rules in
+  `docs/agents.md`.
 
 ## How to work
 
-- **Commit and push often. Open the pull request early.** Always a review.
-  Handle merge conflicts as part of the work. No surprises at review time.
-- **If you find a gap in a support project — the NIL STL, Enigma, the
-  framework — fix it there. Do not ask. Document it.** Every Execute project
-  is a live test of the others; that is how the gaps surface.
+- Keep commits focused. For authorized publication, open the pull request
+  early and resolve merge conflicts as part of the work.
+- Document shared-tooling changes in the support project and its consumer.
+  Keep changes within the authorized scope.
 - **Verify the artifact.** "Supported in code" is not "present in the running
   system." Call the thing and measure it. Do not report a command as working
   because its source reads correctly.

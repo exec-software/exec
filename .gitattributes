@@ -6,3 +6,9 @@
 *.jpeg binary
 *.gif binary
 *.ico binary
+*.hvb binary
+
+/.execute/djinn-runtime/warehouse/objects/* binary
+
+/.exec/objects/** binary
+/.exec/refs/** -text

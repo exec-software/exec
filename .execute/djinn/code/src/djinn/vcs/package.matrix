@@ -1,0 +1,82 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! Trust the provider beside the running bundle, never code in a target repo.
+book djinn.vcs
+
+read everything from nil.std.system
+read nil.std.system.process
+read nil.std.io
+read nil.std.text
+
+constant VCS_LAUNCH as text is "import os, pathlib, runpy, sys" plus newline plus
+    "bundle = pathlib.Path('/proc', str(os.getppid()), 'exe')" plus newline plus
+    "exe = pathlib.Path(os.readlink(bundle))" plus newline plus
+    "scripts = exe.parent / 'djinn/code/scripts'" plus newline plus
+    "name = sys.argv.pop(1)" plus newline plus
+    "script = scripts / name" plus newline plus
+    "if name == 'vcs_objects.py' and exe.name.startswith('djinn-audit-'): script = pathlib.Path(str(exe) + '.objects.py')" plus newline plus
+    "if not script.is_file() or script.resolve() != script: raise SystemExit(1)" plus newline plus
+    "sys.path.append(str(scripts))" plus newline plus
+    "runpy.run_path(str(script), run_name='__main__', init_globals={'DJINN': bundle})"
+
+public vcs-run returns number begin paragraph
+    variable args as array of text is ["-I", "-B", "-c", VCS_LAUNCH, "vcs.py"]
+    variable i as number is 1
+    repeat while i is less than (arg_count with nothing)
+        append (arg with index being i) to args
+        set i to i plus 1
+    end repeat
+    value ran is nil.std.system.process::run_wait with "python3", args
+    when not (ran.is-error with nothing) then
+        value outcome is ran.unwrap with nothing
+        when outcome.stdout does not equal "" and (nil.std.text::length with s being outcome.stdout) is less than 16777216 then
+            say outcome.stdout
+            give outcome.exit_code
+        end when
+    end when
+    say ("{" plus quote plus "error" plus quote plus ":" plus quote plus "VCS provider unavailable or output exceeds 16 MiB" plus quote plus "}")
+    give 1
+end paragraph
+
+public complete-forge-index receives root as text returns boolean begin paragraph
+    variable args as array of text is ["-I", "-B", "-c", VCS_LAUNCH, "vcs_objects.py", "--verify-index", root]
+    value ran is nil.std.system.process::run with "python3", args, 300000
+    when ran.is-error with nothing then give no end when
+    value outcome is ran.unwrap with nothing
+    give outcome.exit_code equals 0
+end paragraph
+
+public valid-forge-tip receives source as text returns boolean begin paragraph
+    when (nil.std.text::length with s being source) does not equal 65 then give no end when
+    value compiled is nil.std.text::compile_pattern with "[0-9a-f]{64}" plus newline
+    when compiled.is-error with nothing then give no end when
+    value hit is nil.std.text::full_match with (compiled.unwrap with nothing), source
+    when hit.is-error with nothing then give no end when
+    give (hit.unwrap with nothing).is-some with nothing
+end paragraph
+
+public forge-object-path receives root as text, path as text returns boolean begin paragraph
+    value name is nil.std.io::basename with path being path
+    when (nil.std.text::length with s being name) does not equal 64 then give no end when
+    value prefix is nil.std.text::substring with s being name, start being 0, length being 2
+    give path equals (root plus "/.exec/objects/" plus prefix plus "/" plus name)
+end paragraph
+
+!!! Decode and check the native object before the regular redacting scan.
+!!! A leading sentinel distinguishes a valid empty blob from provider failure.
+public read-forge-object receives path as text, oid as text returns text begin paragraph
+    value name is nil.std.io::basename with path being path
+    variable args as array of text is ["-I", "-B", "-c", VCS_LAUNCH, "vcs_objects.py"]
+    when oid equals "" then
+        append path to args
+        append name to args
+    otherwise
+        append oid to args
+        append name to args
+        append "--git" to args
+    end when
+    value ran is nil.std.system.process::run with "python3", args, 30000
+    when ran.is-error with nothing then give "" end when
+    value outcome is ran.unwrap with nothing
+    when outcome.exit_code does not equal 0 or (nil.std.text::length with s being outcome.stdout) is at least 16777216 then give "" end when
+    give "+" plus outcome.stdout
+end paragraph

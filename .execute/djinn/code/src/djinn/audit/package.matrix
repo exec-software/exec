@@ -1,29 +1,7 @@
-!!! djinn.audit — the security scanning and audit subsystem.
-!!!
 !!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 !!!
-!!! This is not another security scanner.  It is the audit surface of the CI
-!!! tool that every project, build and artifact eventually flows through: it
-!!! scans whole directories, files, binaries and images; it checks the estate's
-!!! standards and hunts for the things that actually get systems breached; and
-!!! it reviews code line by line, driven by AI, with the results returned in
-!!! prose that tells an agent exactly what failed and how to fix it.
-!!!
-!!! The first and most important detector is the one that catches the most real
-!!! breaches: LEAKED SECRETS.  GitHub tokens, AWS keys, private keys, API keys,
-!!! passwords in URLs — committed to a repository, they are how most attacks
-!!! actually happen, and an AI-driven world writes more code that more easily
-!!! leaks them.  The secret detector runs first and runs everywhere.
-!!!
-!!! The detectors are high-confidence by design: a pattern that names a specific
-!!! credential format (a GitHub token's ghp_ prefix, an AWS access key's
-!!! AKIA prefix) is a finding; a guess is not.  A detector that cries wolf is a
-!!! detector people turn off, so each one earns its place by being right.
-!!!
-!!! The results are prose AND data: a human reads "audit check failed: a GitHub
-!!! token is committed at src/config.rs:42 — rotate it and remove it from
-!!! history"; an agent or CI reads the same finding as a record with the file,
-!!! the line, the detector and the severity.  One finding, two surfaces.
+!!! Djinn audit. The working tree and Git index share one redacting detector.
+!!! A scan that cannot finish is an error, even in report-only mode.
 book djinn.audit
 
 read everything from nil.std.system
@@ -34,6 +12,10 @@ read everything from nil.std.io
 read everything from nil.std.security
 read everything from djinn.paths
 read djinn.graph
+read nil.std.nildata
+read djinn.notes
+read djinn.vcs.git
+read djinn.vcs
 
 !!! --- The finding -----------------------------------------------------------
 !!!
@@ -51,667 +33,1028 @@ end record
 
 !!! --- The secret detector ---------------------------------------------------
 !!!
-!!! Leaked credentials: the patterns that name a specific credential format.
-!!! Each is high-confidence — the prefix or shape is distinctive enough that a
-!!! match is a real secret, not a coincidence.  The detector scans a line and
-!!! returns the kind of secret it found, or empty when the line is clean.
+!!! A bare provider prefix is common in documentation and in this detector.
+!!! Require a credential-shaped body. Capture labels identify the rule without
+!!! retaining matched text in the finding, the CLI, or audit logs.
+provider-secret-kind receives line as text returns text begin paragraph
+    value rules is "(?<github>gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{22})" plus
+                   "|(?<aws>(?:AKIA|ASIA)[A-Z0-9]{16})" plus
+                   "|(?<google>AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]{20})" plus
+                   "|(?<oauth>GOCSPX-[A-Za-z0-9_-]{20})" plus
+                   "|(?<digitalocean>do[opr]_v1_[A-Fa-f0-9]{64})" plus
+                   "|(?<docker>dckr_pat_[A-Za-z0-9_-]{20})" plus
+                   "|(?<vault>hv[bsr]\.[A-Za-z0-9_-]{20})" plus
+                   "|(?<shopify>shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32})" plus
+                   "|(?<discord>discord(?:app)?\.com/api/webhooks/[0-9]{15,22}/[A-Za-z0-9_-]{40})" plus
+                   "|(?<slack>(?:xox[baprs]-|xapp-)[A-Za-z0-9-]{12}|hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]{12})" plus
+                   "|(?<stripe>(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16}|whsec_[A-Za-z0-9]{20})" plus
+                   "|(?<gitlab>(?:glpat|gldt)-[A-Za-z0-9_-]{16})" plus
+                   "|(?<npm>npm_[A-Za-z0-9]{24})" plus
+                   "|(?<pypi>pypi-[A-Za-z0-9_-]{30})" plus
+                   "|(?<huggingface>hf_[A-Za-z0-9]{20})" plus
+                   "|(?<api>(?:^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20})" plus
+                   "|(?<sendgrid>SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})" plus
+                   "|(?<bearer>(?:^|[^A-Za-z0-9_])[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+[A-Za-z0-9._~+/-]{20})" plus
+                   "|(?<jwt>eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{8})" plus
+                   "|(?<private>-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|PuTTY-User-Key-File-[23]:)"
+    value compiled is (compile-pattern with rules).unwrap with nothing
+    value matched is first-match with compiled, line
+    when matched.is-error with nothing then
+        give "scan-incomplete"
+    end when
+    value maybe is matched.unwrap with nothing
+    when maybe.is-none with nothing then
+        give ""
+    end when
+    value found is maybe.unwrap with nothing
+    when (capture-named with found, "github").is-some with nothing then give "github-token" end when
+    when (capture-named with found, "aws").is-some with nothing then give "aws-access-key" end when
+    when (capture-named with found, "google").is-some with nothing then give "google-api-key" end when
+    when (capture-named with found, "oauth").is-some with nothing then give "google-oauth-secret" end when
+    when (capture-named with found, "digitalocean").is-some with nothing then give "digitalocean-token" end when
+    when (capture-named with found, "docker").is-some with nothing then give "docker-token" end when
+    when (capture-named with found, "vault").is-some with nothing then give "vault-token" end when
+    when (capture-named with found, "shopify").is-some with nothing then give "shopify-secret" end when
+    when (capture-named with found, "discord").is-some with nothing then give "discord-webhook" end when
+    when (capture-named with found, "slack").is-some with nothing then give "slack-token" end when
+    when (capture-named with found, "stripe").is-some with nothing then give "stripe-key" end when
+    when (capture-named with found, "gitlab").is-some with nothing then give "gitlab-token" end when
+    when (capture-named with found, "npm").is-some with nothing then give "npm-token" end when
+    when (capture-named with found, "pypi").is-some with nothing then give "pypi-token" end when
+    when (capture-named with found, "huggingface").is-some with nothing then give "huggingface-token" end when
+    when (capture-named with found, "api").is-some with nothing then give "api-key" end when
+    when (capture-named with found, "sendgrid").is-some with nothing then give "sendgrid-key" end when
+    when (capture-named with found, "bearer").is-some with nothing then give "authorization-header" end when
+    when (capture-named with found, "jwt").is-some with nothing then give "signed-token" end when
+    give "private-key"
+end paragraph
+
+constant CREDENTIAL_FIELD as text is "(?:password|passwd|passphrase|pwd|token|secret(?:[-_]?(?:access[-_]?)?key)?|(?:api|auth|access|private|account)[-_]?key)"
+
+!!! Recognize credentials in configuration, source literals and pasted URLs.
+!!! Keep the authority check local to a single URL so a later email address
+!!! cannot turn a passwordless URL into a finding. Exclude environment lookups,
+!!! interpolation, redactions and explicit sample placeholders at the value.
+assigned-secret-kind receives line as text returns text begin paragraph
+    value assignment is "[\x22']?[ \t]*(?::=|[:=](?!=)|is\s+(?=[\x22']))[ \t]*"
+    value placeholder is "(?!\$|\{\{|<|(?:example|placeholder|redacted|none|null|true|false|your[-_][a-z0-9_-]+|x{4,}|\*{3,})(?=$|[\s,;\x22'<}]))"
+    value quoted is "[\x22']" plus placeholder plus "[^\x22'\r\n]{4,}[\x22']"
+    !!! The local proxy's shell default is a fixed sentinel. Match only this
+    !!! exact fallback, leaving other defaults and ordinary assignments visible.
+    value bare is placeholder plus "(?!-necromancer-local\})(?!(?:process\.env\.|os\.|self\.|env\.|this\.|[a-z_]+[\[(]))[a-z0-9_+./~!@%:=$^*?-]{6,}(?=$|[\s,;#&\x22'\]}])"
+    !!! Keep the literal documentation template harmless. A real scheme,
+    !!! a different password or a real hostname still constitutes a finding.
+    value scheme is "(?:^|[^a-z0-9+.-])(?!" plus "scheme:" plus "//user:password@host(?:$|\.?(?:\s|$)))[a-z][a-z0-9+.-]*"
+    !!! Require service-specific query parameters for signed URLs. Ordinary
+    !!! checksums and a generic sig parameter alone are not credentials.
+    value signed-url is "(?:[?&]x-(?:amz|goog)-signature=[a-f0-9]{64}|" plus
+                        "(?:^|[?&;])sv=[0-9]{4}-[0-9]{2}-[0-9]{2}[^\s\x22'#]{0,512}&sig=[a-z0-9+/%._-]{24})"
+    !!! Registry login records in Docker config and npmrc store a reusable
+    !!! encoded credential. Match only a long base64-shaped auth field.
+    value registry-auth is "(?:^|[:{,\s])(?:_auth|\x22auth\x22)\s*[:=]\s*[\x22']?" plus
+                           placeholder plus "[a-z0-9+/]{20,}={0,2}(?=$|[\x22'\s,}])"
+    value xml-name is "[a-z0-9_.:-]{0,32}" plus CREDENTIAL_FIELD
+    value xml is "(?:<" plus xml-name plus ">\s*(?=\S)" plus placeholder plus "[^<\r\n]{4,}</" plus xml-name plus ">|" plus
+                 "(?:key|name)\s*=\s*[\x22']" plus xml-name plus "[\x22']\s+value\s*=\s*" plus quoted plus ")"
+    value netrc is "(?:^|\s)machine\s+\S+\s+login\s+\S+\s+password\s+" plus placeholder plus "[^\s\x22']{6,}"
+    value odbc is "(?:^|;)\s*(?:pwd|password)\s*=\s*\{" plus placeholder plus "[^}\r\n]{4,}\}(?=;|$)"
+    value rules is "(?<url>" plus scheme plus "://[^:/@?#\s\x22']*:(?!\$|<|\{\{)[^/@?#\s\x22']+@[a-z0-9_\[])" plus
+                   "|(?<header>authorization[\x22']?\s*[:=]\s*[\x22']?(?:bearer|basic)\s+[a-z0-9._~+/-]{8})" plus
+                   "|(?<signed>" plus signed-url plus ")" plus
+                   "|(?<registry>" plus registry-auth plus ")" plus
+                   "|(?<xml>" plus xml plus ")" plus
+                   "|(?<netrc>" plus netrc plus ")" plus
+                   "|(?<odbc>" plus odbc plus ")" plus
+                   "|(?<literal>" plus CREDENTIAL_FIELD plus assignment plus "(?:" plus quoted plus "|" plus bare plus "))"
+    value compiled is (compile-pattern with rules).unwrap with nothing
+    value matched is first-match with compiled, (to_lower with s being line)
+    when matched.is-error with nothing then
+        give "scan-incomplete"
+    end when
+    value maybe is matched.unwrap with nothing
+    when maybe.is-none with nothing then
+        give ""
+    end when
+    value found is maybe.unwrap with nothing
+    when (capture-named with found, "url").is-some with nothing then give "password-in-url" end when
+    when (capture-named with found, "header").is-some with nothing then give "authorization-header" end when
+    when (capture-named with found, "signed").is-some with nothing then give "signed-url" end when
+    when (capture-named with found, "registry").is-some with nothing then give "registry-credential" end when
+    when (capture-named with found, "xml").is-some with nothing then give "xml-credential" end when
+    when (capture-named with found, "netrc").is-some with nothing then give "netrc-password" end when
+    when (capture-named with found, "odbc").is-some with nothing then give "connection-password" end when
+    give "literal-credential"
+end paragraph
+
 public detect-secret-kind receives line as text returns text begin paragraph
-    !!! A GitHub token: ghp_ / gho_ / ghu_ / ghs_ / ghr_ / github_pat_ (40+ chars).
-    when contains with s being line, needle being "ghp_" then
-        give "github-token"
-    otherwise when contains with s being line, needle being "gho_" then
-        give "github-token"
-    otherwise when contains with s being line, needle being "github_pat_" then
-        give "github-token"
-    otherwise when contains with s being line, needle being "ghs_" then
-        give "github-token"
-    otherwise when contains with s being line, needle being "ghr_" then
-        give "github-token"
+    when (nil.std.text::length with s being line) is less than 7 then
+        give ""
     end when
-    !!! An AWS access key id: AKIA followed by 16 uppercase alphanumeric.
-    when contains with s being line, needle being "AKIA" then
-        give "aws-access-key"
+    value specific is provider-secret-kind with line being line
+    when specific does not equal "" then
+        give specific
     end when
-    !!! A private key block.
-    when contains with s being line, needle being "BEGIN RSA PRIVATE KEY" then
-        give "private-key"
-    otherwise when contains with s being line, needle being "BEGIN OPENSSH PRIVATE KEY" then
-        give "private-key"
-    otherwise when contains with s being line, needle being "BEGIN EC PRIVATE KEY" then
-        give "private-key"
-    otherwise when contains with s being line, needle being "BEGIN DSA PRIVATE KEY" then
-        give "private-key"
-    otherwise when contains with s being line, needle being "BEGIN PRIVATE KEY" then
-        give "private-key"
-    end when
-    !!! A Slack token: xoxb- / xoxp- / xoxa- / xoxr- / xoxs-.
-    when contains with s being line, needle being "xoxb-" then
-        give "slack-token"
-    end when
-    when contains with s being line, needle being "xoxp-" then
-        give "slack-token"
-    end when
-    when contains with s being line, needle being "xoxa-" then
-        give "slack-token"
-    end when
-    when contains with s being line, needle being "xoxr-" then
-        give "slack-token"
-    end when
-    when contains with s being line, needle being "xoxs-" then
-        give "slack-token"
-    end when
-    !!! A Google API key: AIza followed by 35 chars.
-    when contains with s being line, needle being "AIza" then
-        give "google-api-key"
-    end when
-    !!! A Stripe key: sk_live_ / sk_test_ / rk_live_.
-    when contains with s being line, needle being "sk_live_" then
-        give "stripe-key"
-    end when
-    when contains with s being line, needle being "sk_test_" then
-        give "stripe-key"
-    end when
-    when contains with s being line, needle being "rk_live_" then
-        give "stripe-key"
-    end when
-    !!! A URL with a password between the username and the host.
-    when contains with s being line, needle being "://" then
-        when contains with s being line, needle being ":" then
-            !!! A colon in the authority part (user:pass@) — but only flag it when
-            !!! there is an @ after the colon (the user:pass@host shape).
-            variable at-pos is nil.std.text::index_of with s being line, needle being "@"
-            variable colon-pos is nil.std.text::index_of with s being line, needle being ":"
-            when at-pos is greater than colon-pos then
-                give "password-in-url"
-            end when
-        end when
+    !!! ASCII case folding is relatively expensive in the VM. Check for the
+    !!! suffixes of all credential fields before folding a candidate line.
+    value marker-rule is "(?:[Kk][Ee][Yy]|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|" plus
+                         "[Pp][Aa][Ss][Ss](?:[Ww][Oo][Rr][Dd]|[Ww][Dd]|[Pp][Hh][Rr][Aa][Ss][Ee])|[Pp][Ww][Dd]|" plus
+                         "[Aa][Uu][Tt][Hh](?:[Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn])?)[\x22']?[ \t]*" plus
+                         "(?:[:=>]|is[ \t]+[\x22']|[Vv][Aa][Ll][Uu][Ee]\s*=)|://|[?&][Xx]-|" plus
+                         "(?:^|[?&;])[Ss][Vv]=|(?:^|\s)[Mm][Aa][Cc][Hh][Ii][Nn][Ee]\s+"
+    value markers is (compile-pattern with marker-rule).unwrap with nothing
+    value candidate is first-match with markers, line
+    when candidate.is-error with nothing then give "scan-incomplete" end when
+    when (candidate.unwrap with nothing).is-some with nothing then
+        give assigned-secret-kind with line being line
     end when
     give ""
 end paragraph
 
-!!! --- Scanning one file for secrets -----------------------------------------
-!!!
-!!! Scan a source file line by line; every line that names a credential format
-!!! is a finding.  The finding's message and remediation are prose: what failed
-!!! and how to fix it, for a person or an agent to act on.
-public scan-file-for-secrets receives path as text returns array of finding begin paragraph
-    variable findings as array of finding is []
-    variable reading is read-text with path being path
-    when reading.is-error with nothing then
-        give findings
-    end when
-    variable source as text is reading.unwrap with nothing
-    variable lines is nil.std.text::split_lines with s being source
-    variable line-count is vec-length with lines
-    variable line-index as number is 0
-    repeat while line-index is less than line-count
-        variable line-result is vec-get with lines, line-index
-        variable line as text is ""
-        consider line-result
-            when Option.Some holding ln then begin block
-                set line to ln
-            end block
-            otherwise begin block
-                variable unused is 0
-            end block
-        end consider
-        variable kind as text is (detect-secret-kind with line being line)
-        when kind does not equal "" then
-            variable f as finding is build finding with detector being "secret", severity being "critical", path being path, line being (line-index plus 1), message being ("a " plus kind plus " is committed in this file"), remediation being ("rotate the " plus kind plus " immediately and remove it from the file and from version history — a committed credential is a leaked credential")
-            append f to findings
+!!! Hivemind files carry binary source. The integrity detector reads all bytes,
+!!! including embedded NULs. Never split the instruction stream into text lines.
+is-hivemind-source receives path as text returns boolean begin paragraph
+    give (to_lower with s being (nil.std.io::extension_no_dot with path being path)) equals "hvb"
+end paragraph
+
+public scan-source-for-secrets receives path as text, source as text returns array of finding begin paragraph
+    value bytes is nil.std.text::to_bytes with s being source
+    give (scan-text with path being path, source being source, bytes being bytes, check-encoding being yes)
+end paragraph
+
+!!! All detector syntax is ASCII. Copy ASCII code units exactly. Represent
+!!! other code units by an opaque non-ASCII byte so their low bytes can never
+!!! become a quote, line break or other delimiter. Infer byte order without
+!!! a BOM only after four ASCII units with alternating zeroes.
+utf16-projection receives bytes as array of override byte returns array of override byte begin paragraph
+    variable projection as array of override byte is []
+    value nul is 0 becomes override byte
+    value lf is 10 becomes override byte
+    value ff is 255 becomes override byte
+    value fe is 254 becomes override byte
+    value size is the length of bytes
+    variable i as number is 0
+    variable run as number is 0
+    variable low as number is 0
+    variable high as number is 1
+    variable start as number is 0
+    variable recognized as boolean is no
+    repeat while (i plus 1) is less than size
+        value first is bytes at i
+        value second is bytes at (i plus 1)
+        when first equals ff and second equals fe then
+            set start to i plus 2
+            set recognized to yes
+            stop repeating
+        otherwise when first equals fe and second equals ff then
+            set start to i plus 2
+            set low to 1
+            set high to 0
+            set recognized to yes
+            stop repeating
+        otherwise when first equals lf and run equals 0 then
+            !!! A note title and its BOM-less body can start on different
+            !!! byte boundaries. Resume at the first byte after the LF.
+            set i to i plus 1
+            set start to i
+        otherwise when first does not equal nul and first is less than (128 becomes override byte) and second equals nul then
+            set run to run plus 1
+            when run equals 4 then
+                when ((i minus start) remainder 2) equals 1 then
+                    set low to 1
+                    set high to 0
+                end when
+                set recognized to yes
+                stop repeating
+            end when
+            set i to i plus 2
+        otherwise
+            set i to i plus 1
+            set run to 0
         end when
-        set line-index to line-index plus 1
     end repeat
-    give findings
+    when not recognized then give projection end when
+    set i to start
+    repeat while (i plus 1) is less than size
+        when (bytes at (i plus high)) equals nul then
+            append (bytes at (i plus low)) to projection
+        otherwise
+            append (128 becomes override byte) to projection
+        end when
+        set i to i plus 2
+    end repeat
+    give projection
 end paragraph
 
-!!! --- Scanning a whole tree for secrets -------------------------------------
-!!!
-!!! Walk a directory and scan every source file for secrets.  This is the
-!!! detector that runs everywhere, every build: the one that catches the most
-!!! real breaches.
-public scan-tree-for-secrets receives root as text returns array of finding begin paragraph
+!!! Only carry a field whose own assignment ends the line. An unrelated
+!!! trailing colon in source code is not a continuation of an earlier string.
+pending-assignment receives tail as text returns text begin paragraph
+    value rule is "(?:" plus CREDENTIAL_FIELD plus "|authorization)[\x22']?[ \t]*[:=]$"
+    value compiled is (compile-pattern with rule).unwrap with nothing
+    value matched is first-match with compiled, (to_lower with s being tail)
+    when matched.is-error with nothing then give "scan-incomplete" end when
+    value maybe is matched.unwrap with nothing
+    when maybe.is-none with nothing then give "" end when
+    value found is maybe.unwrap with nothing
+    give ((capture-index with found, 0).unwrap with nothing) plus " "
+end paragraph
+
+scan-text receives path as text, source as text,
+                   bytes as array of override byte, check-encoding as boolean
+returns array of finding begin paragraph
     variable findings as array of finding is []
-    variable files as array of text is []
-    set files to (collect-audit-files with dir being root)
-    repeat for each file in files
-        variable file-findings is (scan-file-for-secrets with path being file)
-        repeat for each f in file-findings
-            append f to findings
+    !!! Treat CRLF as one break and NUL as a separator so the NUL-free pattern
+    !!! engine can check text on either side.
+    value nul is 0 becomes override byte
+    value lf is 10 becomes override byte
+    value cr is 13 becomes override byte
+    value size is the length of bytes
+    variable offset as number is 0
+    variable line-number as number is 1
+    variable pending as text is ""
+    variable saw-nul as boolean is no
+    repeat while offset is less than size
+        variable ending is offset
+        repeat while ending is less than size
+            value code is bytes at ending
+            when code equals nul then
+                set saw-nul to yes
+                stop repeating
+            otherwise when code equals lf or code equals cr then
+                stop repeating
+            end when
+            set ending to ending plus 1
         end repeat
+        !!! Bounded, overlapping windows cover long minified lines while staying
+        !!! under NIL's pattern execution limits. Report at most once per line.
+        variable kind as text is ""
+        repeat while offset is less than ending and kind equals ""
+            variable width is ending minus offset
+            when width is greater than 16384 then set width to 16384 end when
+            when width is at least 4 or pending does not equal "" then
+                value segment is substring with s being source, start being offset, length being width
+                !!! An empty .env field followed by a new setting does not
+                !!! assign the second setting's contents to the first.
+                when pending does not equal "" then
+                    value starts-field is (compile-pattern with "^\s*[A-Za-z_][A-Za-z0-9_-]*\s*[:=]").unwrap with nothing
+                    value next-field is first-match with starts-field, segment
+                    when next-field.is-error with nothing then
+                        set kind to "scan-incomplete"
+                    otherwise when (next-field.unwrap with nothing).is-some with nothing then
+                        set pending to ""
+                    end when
+                end when
+                when kind equals "" then set kind to (detect-secret-kind with line being (pending plus segment)) end when
+                set pending to ""
+                !!! A JSON, YAML or source assignment can put its literal on
+                !!! the next line. Retain only the bounded tail of that field.
+                when kind equals "" and (offset plus width) equals ending then
+                    variable last is ending minus 1
+                    repeat while last is at least offset
+                        value item is bytes at last
+                        when item does not equal (32 becomes override byte) and item does not equal (9 becomes override byte) then
+                            when item equals (58 becomes override byte) or item equals (61 becomes override byte) then
+                                variable tail is last minus 255
+                                when tail is less than offset then set tail to offset end when
+                                value suffix is substring with s being segment, start being (tail minus offset), length being ((last minus tail) plus 1)
+                                set pending to (pending-assignment with tail being suffix)
+                                when pending equals "scan-incomplete" then set kind to pending end when
+                            end when
+                            stop repeating
+                        end when
+                        set last to last minus 1
+                    end repeat
+                end when
+            end when
+            set offset to offset plus width
+            when offset is less than ending then set offset to offset minus 1024 end when
+        end repeat
+        when kind equals "scan-incomplete" then
+            append (build finding with detector being "audit-error", severity being "high", path being path, line being line-number, message being "a secret detection rule could not finish", remediation being "inspect this line and retry the scan") to findings
+        otherwise when kind does not equal "" then
+            append (build finding with detector being "secret", severity being "critical", path being path, line being line-number, message being ("possible " plus kind), remediation being "remove the value before committing and rotate it if exposed") to findings
+        end when
+        set offset to ending plus 1
+        when offset is less than size then
+            when (bytes at ending) equals cr and (bytes at offset) equals lf then
+                set offset to offset plus 1
+            end when
+        end when
+        set line-number to line-number plus 1
     end repeat
+    !!! A secondary pass for UTF-16 must never replace or suppress the raw
+    !!! scan. Only ASCII in UTF-16 can name a credential, so a NUL-free file
+    !!! has no additional matches to check.
+    when check-encoding and saw-nul and (the length of findings) equals 0 then
+        value projection is (utf16-projection with bytes being bytes)
+        when (the length of projection) is greater than 0 then
+            value decoded is nil.std.text::from_bytes with data being projection
+            give (scan-text with path being path, source being decoded, bytes being projection, check-encoding being no)
+        end when
+    end when
     give findings
 end paragraph
 
-!!! Collect the scannable files under a directory (source + everything the audit
-!!! cares about).  The audit scans MORE than the graph does: secrets hide in
-!!! config, in scripts, in anything with text.
-public collect-audit-files receives dir as text returns array of text begin paragraph
-    variable files as array of text is []
-    variable pending as array of text is []
-    append dir to pending
-    repeat while (the length of pending) is greater than 0
-        variable current as text is (pending at ((the length of pending) minus 1))
-        variable remaining as array of text is []
-        variable ri as number is 0
-        repeat while ri is less than ((the length of pending) minus 1)
-            append (pending at ri) to remaining
-            set ri to ri plus 1
-        end repeat
-        set pending to remaining
-        variable entries is directory-names with path being current
-        consider entries
-            when Result.Ok holding listed then begin block
-                variable count is vec-length with listed
-                variable i as number is 0
-                repeat while i is less than count
-                    variable item is vec-get with listed, i
-                    consider item
-                        when Option.Some holding name then begin block
-                            variable first-char as text is nil.std.text::substring with s being name, start being 0, length being 1
-                            variable skip as boolean is no
-                            when first-char equals "." then
-                                set skip to yes
-                            end when
-                            when name equals "node_modules" or name equals ".git" or name equals "build" or name equals "dist" or name equals "target" then
-                                set skip to yes
-                            end when
-                            when not skip then
-                                variable full as text is combine with part1 being current, part2 being name
-                                when is-audit-file with path being full then
-                                    append full to files
-                                otherwise when directory-exists with path being full then
-                                    append full to pending
-                                end when
-                            end when
-                        end block
-                        otherwise begin block
-                            variable unused is 0
-                        end block
-                    end consider
-                    set i to i plus 1
-                end repeat
-            end block
-            otherwise begin block
-                variable unused is 0
-            end block
-        end consider
-    end repeat
-    give files
+!!! --- One policy for working files and staged blobs -------------------------
+
+constant AUDIT_LIMIT as number is 16777216
+
+audit-error receives path as text, reason as text returns finding begin paragraph
+    give build finding with detector being "audit-error", severity being "high", path being path, line being 0, message being reason, remediation being "correct the input and repeat the audit"
 end paragraph
 
-public is-audit-file receives path as text returns boolean begin paragraph
-    !!! The audit scans source, config, scripts and anything that could hold a
-    !!! secret — broader than the graph's source set.
-    variable exts as array of text is []
-    append ".py" to exts
-    append ".rs" to exts
-    append ".ts" to exts
-    append ".tsx" to exts
-    append ".js" to exts
-    append ".jsx" to exts
-    append ".php" to exts
-    append ".ny" to exts
-    append ".matrix" to exts
-    append ".goblin" to exts
-    append ".json" to exts
-    append ".yaml" to exts
-    append ".yml" to exts
-    append ".toml" to exts
-    append ".ini" to exts
-    append ".env" to exts
-    append ".sh" to exts
-    append ".bash" to exts
-    append ".html" to exts
-    append ".nyhtml" to exts
-    append ".nildata" to exts
-    append ".txt" to exts
-    append ".md" to exts
-    repeat for each ext in exts
-        when nil.std.text::ends_with with s being path, suffix being ext then
+integrity-issue receives path as text, reason as text returns finding begin paragraph
+    give build finding with detector being "integrity", severity being "high", path being path, line being 0, message being reason, remediation being "review the change, then run djinn audit --accept-integrity if intentional"
+end paragraph
+
+!!! Compile products and media are hashed, not interpreted as source text.
+!!! Never treat an arbitrary file as binary based only on its extension.
+is-binary-artifact receives path as text, source as text returns boolean begin paragraph
+    variable first is nil.std.text::byte_at with s being source, index being 0
+    when first equals 17 and (is-hivemind-source with path being path) then
+        give yes
+    end when
+    !!! Uncompressed 24-bit TGA render output. Check its complete byte count.
+    when first equals 0 and (nil.std.text::ends_with with s being path, suffix being ".tga") and (nil.std.text::length with s being source) is at least 18 then
+        variable width is (byte-at with source, 12) plus ((byte-at with source, 13) times 256)
+        variable height is (byte-at with source, 14) plus ((byte-at with source, 15) times 256)
+        when (byte-at with source, 1) equals 0 and (byte-at with source, 2) equals 2 and (byte-at with source, 16) equals 24 and (nil.std.text::length with s being source) equals (18 plus (width times height times 3)) then
             give yes
         end when
-    end repeat
-    !!! A file named .env or with "secret" / "credential" / "token" / "key" in
-    !!! the name is scanned regardless of extension.
-    variable lower as text is path
-    when contains with s being lower, needle being ".env" then
+    end when
+    variable header is nil.std.text::substring with s being source, start being 1, length being 3
+    when (first equals 127 and header equals "ELF") or (first equals 137 and header equals "PNG") then
         give yes
     end when
-    when contains with s being lower, needle being "secret" then
-        give yes
-    end when
-    when contains with s being lower, needle being "credential" then
-        give yes
-    end when
-    when contains with s being lower, needle being "token" then
+    when first equals 255 and (nil.std.text::byte_at with s being source, index being 1) equals 216 and (nil.std.text::byte_at with s being source, index being 2) equals 255 then
         give yes
     end when
     give no
 end paragraph
 
-!!! --- The audit command -----------------------------------------------------
-!!!
-!!! `djinn audit <target>` scans a directory, file, or the project for secrets
-!!! and reports the findings in prose: what failed, where, and how to fix it.
-!!! The prose is for a person; the findings are also the data CI and an agent
-!!! read.  A clean scan says so; a finding names the file, the line, the secret
-!!! kind, and the remediation.
-public audit-run returns number begin paragraph
-    !!! The target and the CLI overrides.  The project file is the source of
-    !!! truth; the flags override it for a one-off run so a script can drive the
-    !!! audit without editing the project.
-    variable target as text is ""
-    variable config-override as text is ""
-    variable detectors-override as text is ""
-    variable no-gate as boolean is no
-    variable i as number is 1
-    repeat while i is less than (arg_count with nothing)
-        variable given as text is arg with index being i
-        when given equals "--config" then
-            set i to i plus 1
-            when i is less than (arg_count with nothing) then
-                set config-override to arg with index being i
-            end when
-            set i to i plus 1
-        end when
-        when given equals "--detectors" then
-            set i to i plus 1
-            when i is less than (arg_count with nothing) then
-                set detectors-override to arg with index being i
-            end when
-            set i to i plus 1
-        end when
-        when given equals "--no-gate" then
-            set no-gate to yes
-            set i to i plus 1
-        end when
-        when not (given equals "--config" or given equals "--detectors" or given equals "--no-gate") then
-            when target equals "" then
-                set target to given
-            end when
-            set i to i plus 1
-        end when
-    end repeat
-
-    variable root is (find-project-root with nothing)
-    when root equals "" then
-        say "djinn audit: no project root found"
-        give 1
-    end when
-    when target equals "" then
-        set target to root
-    end when
-
-    !!! The configuration: the project file is the source of truth; a --config
-    !!! override names a different file.
-    variable config as audit-config is (default-audit-config with nothing)
-    when config-override does not equal "" then
-        !!! --config names the file directly.
-        set config to (load-audit-config-from with manifest-path being config-override)
-    otherwise
-        set config to (load-audit-config with root being root)
-    end when
-    when not config.enabled then
-        say "djinn audit: the audit is disabled for this project (audit.enabled is false)"
-        give 0
-    end when
-
-    !!! The detectors to run: the config's list, overridden by --detectors.
-    variable detectors as array of text is config.detectors
-    when detectors-override does not equal "" then
-        variable override-list as array of text is []
-        append detectors-override to override-list
-        set detectors to override-list
-    end when
-
-    say ("djinn audit: scanning " plus target plus " with detectors: " plus (joined-with with items being detectors, separator being ", "))
-
-    !!! Run each enabled detector and collect the findings.
+scan-content receives root as text, path as text, source as text, digest as text returns array of finding begin paragraph
     variable findings as array of finding is []
-    repeat for each detector-name in detectors
-        when detector-name equals "secrets" then
-            variable secret-findings is (scan-tree-for-secrets with root being target)
-            repeat for each f in secret-findings
-                append f to findings
-            end repeat
-        otherwise when detector-name equals "integrity" then
-            variable integrity-findings is (scan-tree-for-integrity with root being target)
-            repeat for each f in integrity-findings
-                append f to findings
-            end repeat
-        otherwise
-            say (formatted "djinn audit: unknown detector '{detector-name}' — skipped")
+    variable name is nil.std.io::basename with path being path
+    when (detect-secret-kind with line being path) does not equal "" then
+        append (audit-error with path being "[redacted path]", reason being "a path appears to contain a credential") to findings
+        give findings
+    end when
+    !!! Only the portable main ref and verified native objects travel with
+    !!! Git. Personal Forge configuration and its live index stay local.
+    when nil.std.text::starts_with with s being path, prefix being (root plus "/.exec/") then
+        when path equals (root plus "/.exec/refs/HEAD") and source equals ("ref: heads/main" plus newline) then
+            give findings
+        end when
+        when path equals (root plus "/.exec/refs/heads/main") and (djinn.vcs::valid-forge-tip with source being source) then
+            give findings
+        end when
+        when not (djinn.vcs::forge-object-path with root being root, path being path) then
+            append (audit-error with path being path, reason being "private or unrecognized Forge metadata") to findings
+            give findings
+        end when
+    end when
+    variable warehouse is (warehouse-path with root being root)
+    variable folder is combine with part1 being warehouse, part2 being "objects"
+    when nil.std.text::starts_with with s being path, prefix being (warehouse plus "/") then
+        when path equals (warehouse plus "/.gitkeep") and source equals "" then
+            give findings
+        end when
+        when (parent with path being path) equals folder and (note-object-valid with name being name, source being source, digest being digest) then
+            give findings
+        end when
+        append (audit-error with path being path, reason being "unrecognized or damaged warehouse object") to findings
+        give findings
+    end when
+    when (nil.std.text::starts_with with s being source, prefix being "DJINNK01") or name equals "root-key.txt" or (nil.std.text::starts_with with s being path, prefix being (root plus "/.execute/djinn-runtime/vault/")) then
+        append (audit-error with path being path, reason being "local key or legacy vault data cannot be published") to findings
+        give findings
+    end when
+    when source equals "" or (is-binary-artifact with path being path, source being source) then
+        give findings
+    end when
+    give (scan-source-for-secrets with path being path, source being source)
+end paragraph
+
+!!! Only skip known scratch/dependency directories. This rule never applies to
+!!! Git's index, or to a path explicitly passed as the scan target.
+skip-directory receives root as text, path as text, name as text returns boolean begin paragraph
+    when name equals ".git" or name equals "node_modules" or name equals "__pycache__" then
+        give yes
+    end when
+    when path equals (root plus "/.antimatter") or path equals (root plus "/.antimatter-tmp") then
+        give yes
+    end when
+    variable base is (exec-path with root being root)
+    when path equals (base plus "/djinn-void") or path equals (base plus "/staging") or path equals (base plus "/djinn/code/build") then
+        give yes
+    end when
+    variable runtime is base plus "/djinn-runtime/"
+    give path equals (runtime plus "bin") or path equals (runtime plus "logs") or path equals (runtime plus "audits") or path equals (runtime plus "nil-sdk") or path equals (runtime plus "nil-web") or path equals (runtime plus "pipeline/opencodesesh")
+end paragraph
+
+audit-inputs begin record
+    field files as array of text
+    field errors as array of finding
+end record
+
+collect-audit-files receives root as text, target as text returns audit-inputs begin paragraph
+    variable files as array of text is []
+    variable errors as array of finding is []
+    variable pending as array of text is []
+    when directory-exists with path being target then
+        append target to pending
+    otherwise
+        append target to files
+    end when
+    variable cursor as number is 0
+    repeat while cursor is less than (the length of pending)
+        variable current is pending at cursor
+        set cursor to cursor plus 1
+        variable entries is directory-names with path being current
+        consider entries
+            when Result.Ok holding listed then begin block
+                variable i as number is 0
+                repeat while i is less than (vec-length with listed)
+                    variable item is vec-get with listed, i
+                    variable name is item.unwrap with nothing
+                    variable full is combine with part1 being current, part2 being name
+                    when directory-exists with path being full then
+                        when not (skip-directory with root being root, path being full, name being name) then
+                            append full to pending
+                        end when
+                    otherwise when name does not equal ".git" then
+                        append full to files
+                    end when
+                    set i to i plus 1
+                end repeat
+            end block
+            otherwise begin block
+                append (audit-error with path being current, reason being "cannot list the directory") to errors
+            end block
+        end consider
+    end repeat
+    give build audit-inputs with files being files, errors being errors
+end paragraph
+
+!!! Tracked private file types are a policy violation even when their contents
+!!! are binary, encrypted, empty or in a credential format unknown to Djinn.
+private-index-path receives path as text returns boolean begin paragraph
+    !!! Review the repository-relative path. Local logs, crash dumps and
+    !!! legacy vault indexes can contain private metadata even without tokens.
+    variable lower-path is to_lower with s being path
+    when (nil.std.text::starts_with with s being lower-path, prefix being ".execute/djinn-runtime/bin/") then
+        give yes
+    end when
+    when (nil.std.text::starts_with with s being lower-path, prefix being ".djinn/vault/") or (nil.std.text::starts_with with s being lower-path, prefix being ".execute/vault/") then
+        give yes
+    end when
+    repeat for each local-area in [".execute/djinn-runtime/logs/", ".execute/djinn-runtime/audits/"]
+        when (nil.std.text::starts_with with s being lower-path, prefix being local-area) and lower-path does not equal (local-area plus ".gitkeep") then
+            give yes
         end when
     end repeat
+    variable name is to_lower with s being (nil.std.io::basename with path being path)
+    when name equals ".env" or name equals "id_rsa" or name equals "id_ed25519" or name equals "credentials.json" or name equals "secrets.nildata" then
+        give yes
+    end when
+    when name equals ".netrc" or name equals "_netrc" or name equals ".git-credentials" or name equals "id_dsa" or name equals "id_ecdsa" or name equals "id_ecdsa_sk" or name equals "id_ed25519_sk" then
+        give yes
+    end when
+    when (nil.std.text::starts_with with s being name, prefix being ".env.") and name does not equal ".env.example" then
+        give yes
+    end when
+    variable ext is nil.std.io::extension_no_dot with path being name
+    when ext equals "pem" or ext equals "p8" or ext equals "kdbx" or ext equals "nycrash" or ext equals "unsealed" then
+        give yes
+    end when
+    give ext equals "key" or ext equals "p12" or ext equals "pfx" or ext equals "keystore" or ext equals "jks"
+end paragraph
 
+scan-index receives root as text returns array of finding begin paragraph
+    variable findings as array of finding is []
+    variable forge-history as boolean is no
+    variable top is (djinn.vcs.git::git-output with root being root, command being "rev-parse", option being "--show-toplevel", argument being "")
+    when top does not equal ("+" plus root plus newline) then
+        append (audit-error with path being root, reason being "the managed project must be the Git worktree root") to findings
+        give findings
+    end when
+    variable listing is (djinn.vcs.git::git-output with root being root, command being "ls-files", option being "--stage", argument being "-z")
+    when listing equals "" then
+        append (audit-error with path being root, reason being "cannot read the complete Git index") to findings
+        give findings
+    end when
+    variable nul is nil.std.text::from_byte with code being 0
+    variable tab-char is nil.std.text::from_byte with code being 9
+    variable cursor as number is 1
+    repeat while cursor is less than (nil.std.text::length with s being listing)
+        variable stop-pos is nil.std.text::index_of_from with s being listing, needle being nul, start being cursor
+        variable split-pos is nil.std.text::index_of_from with s being listing, needle being tab-char, start being cursor
+        when split-pos is less than (cursor plus 49) or stop-pos is less than (split-pos plus 2) then
+            append (audit-error with path being root, reason being "malformed Git index listing") to findings
+            give findings
+        end when
+        variable mode is nil.std.text::substring with s being listing, start being cursor, length being 6
+        variable stage is nil.std.text::substring with s being listing, start being (split-pos minus 1), length being 1
+        variable oid is nil.std.text::substring with s being listing, start being (cursor plus 7), length being (split-pos minus cursor minus 9)
+        variable relative is nil.std.text::substring with s being listing, start being (split-pos plus 1), length being (stop-pos minus split-pos minus 1)
+        when relative does not equal ".exec/refs/HEAD" and (nil.std.text::starts_with with s being relative, prefix being ".exec/") then
+            set forge-history to yes
+        end when
+        variable path is combine with part1 being root, part2 being relative
+        set cursor to stop-pos plus 1
+        when (private-index-path with path being relative) then
+            append (audit-error with path being path, reason being "private file staged for publication") to findings
+        end when
+        when stage does not equal "0" or (mode does not equal "100644" and mode does not equal "100755") then
+            append (audit-error with path being path, reason being "expected a merged regular file, cannot verify links or submodules") to findings
+        otherwise
+            variable raw as text is ""
+            when (djinn.vcs::forge-object-path with root being root, path being path) then
+                set raw to (djinn.vcs::read-forge-object with path being path, oid being oid)
+            otherwise
+                set raw to (djinn.vcs.git::git-output with root being root, command being "cat-file", option being "blob", argument being oid)
+            end when
+            when raw equals "" then
+                append (audit-error with path being path, reason being "cannot verify the complete staged file or Forge object below 16 MiB") to findings
+            otherwise
+                variable source is nil.std.text::substring with s being raw, start being 1, length being ((nil.std.text::length with s being raw) minus 1)
+                variable digest as text is ""
+                when nil.std.text::starts_with with s being relative, prefix being ".execute/djinn-runtime/warehouse/objects/" then
+                    variable hashed is nil.std.io::sha256_hex with data being (nil.std.text::to_bytes with s being source)
+                    when not hashed.is-error with nothing then
+                        set digest to hashed.unwrap with nothing
+                    end when
+                end when
+                variable issues is (scan-content with root being root, path being path, source being source, digest being digest)
+                repeat for each issue in issues
+                    append issue to findings
+                end repeat
+            end when
+        end when
+    end repeat
+    when forge-history then
+        when not (djinn.vcs::complete-forge-index with root being root) then
+            append (audit-error with path being (root plus "/.exec"), reason being "incomplete, invalid or unreferenced Forge history in the Git index") to findings
+        end when
+    end when
+    give findings
+end paragraph
+
+!!! --- Project policy --------------------------------------------------------
+!!! Invalid options, unknown detectors and malformed manifests are never a
+!!! successful no-op. A starter with no canon still has a default secret gate.
+audit-config begin record
+    field valid as boolean
+    field enabled as boolean
+    field gate-build as boolean
+    field secrets as boolean
+    field integrity as boolean
+end record
+
+default-policy returns audit-config begin paragraph
+    give build audit-config with valid being yes, enabled being yes, gate-build being yes, secrets being yes, integrity being no
+end paragraph
+
+select-detector receives policy as audit-config, name as text returns audit-config begin paragraph
+    when name equals "secrets" then
+        set policy.secrets to yes
+    otherwise when name equals "integrity" then
+        set policy.integrity to yes
+    otherwise
+        set policy.valid to no
+    end when
+    give policy
+end paragraph
+
+load-policy receives root as text, override-path as text returns audit-config begin paragraph
+    variable policy is (default-policy with nothing)
+    variable invalid is (default-policy with nothing)
+    set invalid.valid to no
+    variable path is override-path
+    when path equals "" then
+        variable listing is directory-names with path being root
+        when listing.is-error with nothing then
+            give invalid
+        end when
+        variable names is listing.unwrap with nothing
+        variable index as number is 0
+        repeat while index is less than (vec-length with names)
+            variable item is vec-get with names, index
+            variable name is item.unwrap with nothing
+            when (nil.std.text::starts_with with s being name, prefix being "djinn.") and (nil.std.text::ends_with with s being name, suffix being ".nildata") then
+                when path does not equal "" then
+                    give invalid
+                end when
+                set path to combine with part1 being root, part2 being name
+            end when
+            set index to index plus 1
+        end repeat
+        when path equals "" then
+            give policy
+        end when
+    end when
+    variable reading is nil.std.io::read_regular_bytes with path being path, maximum_bytes being 1048576
+    when reading.is-error with nothing then
+        give invalid
+    end when
+    variable parsed is nil.std.nildata::loads with source being (nil.std.text::from_bytes with data being reading.unwrap with nothing)
+    when parsed.is-error with nothing then
+        give invalid
+    end when
+    variable section is nil.std.nildata::object_get with `value` being parsed.unwrap with nothing, key being "audit"
+    when section.is-error with nothing then
+        give invalid
+    end when
+    variable maybe is section.unwrap with nothing
+    when not maybe.is-some with nothing then
+        give policy
+    end when
+    variable audit is maybe.unwrap with nothing
+    variable enabled is nil.std.nildata::object_get with `value` being audit, key being "enabled"
+    variable gate is nil.std.nildata::object_get with `value` being audit, key being "gateBuild"
+    variable selected is nil.std.nildata::object_get with `value` being audit, key being "detectors"
+    when (enabled.is-error with nothing) or (gate.is-error with nothing) or (selected.is-error with nothing) then
+        give invalid
+    end when
+    variable enabled-option is enabled.unwrap with nothing
+    when enabled-option.is-some with nothing then
+        variable switch-value is nil.std.nildata::bool_value with `value` being enabled-option.unwrap with nothing
+        when switch-value.is-error with nothing then
+            give invalid
+        end when
+        set policy.enabled to switch-value.unwrap with nothing
+    end when
+    variable gate-option is gate.unwrap with nothing
+    when gate-option.is-some with nothing then
+        variable gate-value is nil.std.nildata::bool_value with `value` being gate-option.unwrap with nothing
+        when gate-value.is-error with nothing then
+            give invalid
+        end when
+        set policy.gate-build to gate-value.unwrap with nothing
+    end when
+    variable detectors is selected.unwrap with nothing
+    when detectors.is-some with nothing then
+        variable items is detectors.unwrap with nothing
+        variable count is nil.std.nildata::size with `value` being items
+        when count.is-error with nothing then
+            give invalid
+        end when
+        variable total is count.unwrap with nothing
+        when total is less than 1 then
+            give invalid
+        end when
+        set policy.secrets to no
+        variable idx as number is 0
+        repeat while idx is less than total
+            variable member is nil.std.nildata::array_get with `value` being items, index being idx
+            when member.is-error with nothing then
+                give invalid
+            end when
+            variable element is member.unwrap with nothing
+            when not element.is-some with nothing then
+                give invalid
+            end when
+            variable detector is nil.std.nildata::text_value with `value` being element.unwrap with nothing
+            when detector.is-error with nothing then
+                give invalid
+            end when
+            set policy to (select-detector with policy being policy, name being detector.unwrap with nothing)
+            set idx to idx plus 1
+        end repeat
+    end when
+    give policy
+end paragraph
+
+!!! --- Integrity -------------------------------------------------------------
+!!! The previous path=SHA256 format remains readable. An existing snapshot
+!!! changes only on explicit acceptance. A first baseline must be clean.
+audit-integrity receives root as text, current as array of text, accept as boolean,
+                         may-write as boolean returns array of finding begin paragraph
+    variable findings as array of finding is []
+    variable folder is (audits-path with root being root)
+    variable path is combine with part1 being folder, part2 being "integrity-manifest.nildata"
+    when not (prepare-runtime-area with root being root, folder being folder) then
+        append (audit-error with path being folder, reason being "unsafe or unavailable audit directory") to findings
+        give findings
+    end when
+    variable present is exists with path being path
+    when present and not accept then
+        variable reading is nil.std.io::read_regular_bytes with path being path, maximum_bytes being AUDIT_LIMIT
+        when reading.is-error with nothing then
+            append (audit-error with path being path, reason being "cannot read the integrity baseline") to findings
+            give findings
+        end when
+        variable body is nil.std.text::from_bytes with data being reading.unwrap with nothing
+        variable lines is nil.std.text::split_lines with s being body
+        variable i as number is 0
+        variable total as number is 0
+        repeat while i is less than (vec-length with lines)
+            variable item is vec-get with lines, i
+            variable old is item.unwrap with nothing
+            when old does not equal "" then
+                variable separator is (nil.std.text::length with s being old) minus 65
+                when separator is less than 1 or (nil.std.text::byte_at with s being old, index being separator) does not equal 61 then
+                    append (audit-error with path being path, reason being "malformed integrity baseline") to findings
+                    give findings
+                end when
+                variable exact as boolean is no
+                repeat for each entry in current
+                    when entry equals old then
+                        set exact to yes
+                        stop repeating
+                    end when
+                end repeat
+                when not exact then
+                    variable old-path is nil.std.text::substring with s being old, start being 0, length being separator
+                    append (integrity-issue with path being old-path, reason being "recorded file changed or disappeared") to findings
+                end when
+                set total to total plus 1
+            end when
+            set i to i plus 1
+        end repeat
+        when total is less than (the length of current) then
+            append (integrity-issue with path being root, reason being "new files since the recorded baseline") to findings
+        end when
+        give findings
+    end when
+    when may-write then
+        variable content as text is ""
+        repeat for each entry in current
+            set content to content plus entry plus newline
+        end repeat
+        variable saved is write-bytes-atomic with path being path, content being (nil.std.text::to_bytes with s being content), replace being accept
+        when saved.is-error with nothing then
+            append (audit-error with path being path, reason being "cannot publish the integrity baseline") to findings
+        otherwise
+            say "djinn audit: recorded integrity baseline"
+        end when
+    end when
+    give findings
+end paragraph
+
+scan-worktree receives root as text, target as text, policy as audit-config, accept as boolean returns array of finding begin paragraph
+    variable inputs is (collect-audit-files with root being root, target being target)
+    variable findings as array of finding is inputs.errors
+    variable current as array of text is []
+    repeat for each path in inputs.files
+        variable reading is nil.std.io::read_regular_bytes with path being path, maximum_bytes being (AUDIT_LIMIT minus 1)
+        when reading.is-error with nothing then
+            append (audit-error with path being path, reason being "cannot read a complete regular file below 16 MiB without following links") to findings
+        otherwise
+            variable bytes is reading.unwrap with nothing
+            variable digest as text is ""
+            when policy.integrity or (nil.std.text::starts_with with s being path, prefix being ((warehouse-path with root being root) plus "/objects/")) then
+                variable hashed is nil.std.io::sha256_hex with data being bytes
+                when hashed.is-error with nothing then
+                    append (audit-error with path being path, reason being "cannot hash file") to findings
+                otherwise
+                    set digest to hashed.unwrap with nothing
+                    when policy.integrity and not (nil.std.text::starts_with with s being path, prefix being (root plus "/artifacts/")) then
+                        when (contains with s being path, needle being newline) or (contains with s being path, needle being (nil.std.text::from_byte with code being 13)) then
+                            append (audit-error with path being path, reason being "newline in integrity path") to findings
+                        otherwise
+                            append (path plus "=" plus digest) to current
+                        end when
+                    end when
+                end when
+            end when
+            when policy.secrets then
+                variable source is nil.std.text::from_bytes with data being bytes
+                when (djinn.vcs::forge-object-path with root being root, path being path) then
+                    value raw is (djinn.vcs::read-forge-object with path being path, oid being "")
+                    when raw equals "" then
+                        append (audit-error with path being path, reason being "cannot verify a native Forge object") to findings
+                        set source to ""
+                    otherwise
+                        set source to nil.std.text::substring with s being raw, start being 1, length being ((nil.std.text::length with s being raw) minus 1)
+                    end when
+                end when
+                variable issues is (scan-content with root being root, path being path, source being source, digest being digest)
+                repeat for each issue in issues
+                    append issue to findings
+                end repeat
+            end when
+        end when
+    end repeat
+    when policy.integrity then
+        variable problems is (audit-integrity with root being root, current being current, accept being accept, may-write being ((the length of findings) equals 0))
+        repeat for each problem in problems
+            append problem to findings
+        end repeat
+    end when
+    give findings
+end paragraph
+
+!!! Same structural check as the build, without creating an integrity baseline.
+public warehouse-findings receives root as text returns array of finding begin paragraph
+    give (scan-worktree with root being root, target being (warehouse-path with root being root), policy being (default-policy with nothing), accept being no)
+end paragraph
+
+audit-display-path receives path as text returns text begin paragraph
+    when (detect-secret-kind with line being path) does not equal "" then
+        give "[redacted path]"
+    end when
+    give (json-escape-string with s being path)
+end paragraph
+
+!!! --- Gate and CLI ----------------------------------------------------------
+report-audit receives findings as array of finding, gate as boolean returns number begin paragraph
     variable count is the length of findings
     when count equals 0 then
         say "djinn audit: clean — no findings"
         give 0
     end when
     say (formatted "djinn audit: {count} finding(s)")
-    repeat for each f in findings
-        say (formatted "  [{f.severity}] {f.detector}: {f.path}:{f.line}")
-        say (formatted "    {f.message}")
-        say (formatted "    fix: {f.remediation}")
+    variable failed is gate
+    repeat for each issue in findings
+        variable shown is (audit-display-path with path being issue.path)
+        say (formatted "  [{issue.severity}] {issue.detector}: {shown}:{issue.line}")
+        say (formatted "    {issue.message}")
+        say (formatted "    fix: {issue.remediation}")
+        when issue.detector equals "audit-error" then
+            set failed to yes
+        end when
     end repeat
-
-    !!! The gate: when the config says gateBuild (and --no-gate was not passed),
-    !!! a finding is a build failure — CI stops the build and forces the audit
-    !!! pass.  Without the gate, the findings are reported but the run succeeds.
-    when config.gate-build and not no-gate then
+    when failed then
         give 1
     end when
+    say "djinn audit: findings reported without gating"
     give 0
 end paragraph
 
-!!! Join an array of text with a separator (for the detector list in the report).
-public joined-with receives items as array of text, separator as text returns text begin paragraph
-    variable result as text is ""
-    variable i as number is 0
-    repeat while i is less than (the length of items)
-        when i is greater than 0 then
-            set result to result plus separator
+audit-target receives root as text, target as text, policy as audit-config, accept as boolean returns number begin paragraph
+    when not policy.valid then
+        say "djinn audit: invalid or ambiguous configuration, missing file or unknown detector"
+        give 1
+    end when
+    when not policy.enabled then
+        say "djinn audit: audit disabled by project configuration"
+        give 0
+    end when
+    when policy.integrity and not (exists with path being (combine with part1 being (audits-path with root being root), part2 being "integrity-manifest.nildata")) then
+        set policy.secrets to yes
+    end when
+    variable detectors as text is "secrets"
+    when policy.integrity and policy.secrets then
+        set detectors to "secrets, integrity"
+    otherwise when policy.integrity then
+        set detectors to "integrity"
+    end when
+    say ("djinn audit: scanning " plus (audit-display-path with path being target) plus " with detectors: " plus detectors)
+    variable findings is (scan-worktree with root being root, target being target, policy being policy, accept being accept)
+    give (report-audit with findings being findings, gate being policy.gate-build)
+end paragraph
+
+public audit-index receives root as text returns number begin paragraph
+    say "djinn audit: scanning the complete Git index for secrets"
+    variable staged is (scan-index with root being root)
+    give (report-audit with findings being staged, gate being yes)
+end paragraph
+
+!!! Mandatory for all build actions. A project's optional integrity
+!!! checks and its reporting preferences cannot silence a credential leak.
+public audit-build receives root as text returns number begin paragraph
+    variable policy is (load-policy with root being root, override-path being "")
+    set policy.secrets to yes
+    set policy.enabled to yes
+    set policy.gate-build to yes
+    give (audit-target with root being root, target being root, policy being policy, accept being no)
+end paragraph
+
+audit-usage returns number begin paragraph
+    say "usage: djinn audit [PATH] [--config FILE] [--detectors secrets,integrity] [--no-gate]"
+    say "       djinn audit --staged | --stdin | --accept-integrity"
+    give 1
+end paragraph
+
+!!! A pipe lets notes scan the exact bytes being sealed, with no temporary
+!!! plaintext, file name, manifest override or unchecked second file read.
+audit-stdin returns number begin paragraph
+    variable bytes as array of override byte is []
+    variable first as boolean is yes
+    repeat forever
+        variable input-line is nil.std.io::read_line_option with nothing
+        when input-line.is-none with nothing then
+            stop repeating
         end when
-        set result to result plus (items at i)
+        variable line is input-line.unwrap with nothing
+        when ((the length of bytes) plus (nil.std.text::length with s being line) plus 1) is greater than AUDIT_LIMIT then
+            say "djinn audit: input exceeds the scan limit"
+            give 1
+        end when
+        when (nil.std.text::starts_with with s being line, prefix being "DJINNK01") then
+            say "djinn audit: input contains local key material"
+            give 1
+        end when
+        !!! read_line_option consumes only the LF. Restore it between records,
+        !!! including the low byte of an embedded UTF-16 newline.
+        when not first then append (10 becomes override byte) to bytes end when
+        set first to no
+        value data is nil.std.text::to_bytes with s being line
+        repeat for each item in data
+            append item to bytes
+        end repeat
+    end repeat
+    value source is nil.std.text::from_bytes with data being bytes
+    value issues is (scan-source-for-secrets with path being "stdin", source being source)
+    when (the length of issues) is greater than 0 then
+        variable first-issue is issues at 0
+        say (formatted "djinn audit: possible credential or incomplete scan on input line {first-issue.line}")
+        give 1
+    end when
+    say "djinn audit: clean — no findings"
+    give 0
+end paragraph
+
+public audit-run returns number begin paragraph
+    when (arg_count with nothing) equals 2 then
+        when (arg with index being 1) equals "--stdin" then
+            give (audit-stdin with nothing)
+        end when
+    end when
+    variable root is (find-project-root with nothing)
+    !!! A standalone Git checkout needs no project manifest to gate its index.
+    when (arg_count with nothing) equals 2 and (arg with index being 1) equals "--staged" then
+        value here is get-current-directory with nothing
+        when (exists with path being (here plus "/.git")) or (directory-exists with path being (here plus "/.git")) then
+            set root to here
+        end when
+    end when
+    when root equals "" then
+        say "djinn audit: no project root found"
+        give 1
+    end when
+    variable target as text is ""
+    variable config as text is ""
+    variable detectors as text is ""
+    variable no-gate as boolean is no
+    variable i as number is 1
+    repeat while i is less than (arg_count with nothing)
+        variable given is arg with index being i
         set i to i plus 1
-    end repeat
-    give result
-end paragraph
-
-!!! --- The audit configuration -----------------------------------------------
-!!!
-!!! One source of truth, not CMakeLists in every directory.  The audit's
-!!! configuration lives in the project's nildata file at the root (the
-!!! djinn.execute.nildata manifest), under an `audit` object:
-!!!
-!!!   audit is an object
-!!!     enabled is true
-!!!     detectors is an array
-!!!       item is "secrets"
-!!!       item is "integrity"
-!!!     end array
-!!!     gateBuild is true
-!!!     sweepMinutes is 30
-!!!   end object
-!!!
-!!! A project turns on what it wants and leaves the rest off; another turns on
-!!! the opposite.  The configuration is data, so it is scriptable and reviewable,
-!!! and it travels with the project.  A command-line flag overrides the file for
-!!! a one-off run (`--config`, `--detectors`, `--no-gate`), so a script can drive
-!!! the audit without editing the project — but the file is the source of truth,
-!!! and the override is the exception, not the rule.
-public audit-config begin record
-    field enabled as boolean
-    field detectors as array of text
-    field gate-build as boolean
-    field sweep-minutes as number
-end record
-
-!!! The default audit configuration: the secret detector on, the build gate on, a
-!!! 30-minute sweep.  A project's nildata overrides any of it.
-public default-audit-config returns audit-config begin paragraph
-    variable detectors as array of text is []
-    append "secrets" to detectors
-    variable config as audit-config is build audit-config with enabled being yes, detectors being detectors, gate-build being yes, sweep-minutes being 30
-    give config
-end paragraph
-
-!!! Read the audit configuration from the project's nildata file at the root.
-!!! The file is the source of truth; a missing or unreadable file falls back to the
-!!! default, and a malformed `audit` object is reported rather than guessed.
-public load-audit-config receives root as text returns audit-config begin paragraph
-    give (load-audit-config-from with manifest-path being (combine with part1 being root, part2 being "djinn.execute.nildata"))
-end paragraph
-
-public load-audit-config-from receives manifest-path as text returns audit-config begin paragraph
-    variable config as audit-config is (default-audit-config with nothing)
-    when not (exists with path being manifest-path) then
-        give config
-    end when
-    variable reading is read-text with path being manifest-path
-    when reading.is-error with nothing then
-        give config
-    end when
-    variable parsed is nil.std.nildata::loads with source being reading.unwrap with nothing
-    when parsed.is-error with nothing then
-        give config
-    end when
-    variable manifest as nil.std.nildata.Value is parsed.unwrap with nothing
-    !!! The `audit` object, if present.
-    variable audit-result is nil.std.nildata::object_get with `value` being manifest, key being "audit"
-    when audit-result.is-error with nothing then
-        give config
-    end when
-    consider audit-result
-        when Result.Ok holding audit-option then begin block
-            when not audit-option.is-some with nothing then
-                give config
+        when given equals "--staged" or given equals "--accept-integrity" then
+            when (arg_count with nothing) does not equal 2 then
+                give (audit-usage with nothing)
             end when
-            variable audit as nil.std.nildata.Value is audit-option.unwrap with nothing
-            !!! enabled.
-            variable enabled-result is nil.std.nildata::object_get with `value` being audit, key being "enabled"
-            when not enabled-result.is-error with nothing then
-                consider enabled-result
-                    when Result.Ok holding en then begin block
-                        when en.is-some with nothing then
-                            variable en-val as nil.std.nildata.Value is en.unwrap with nothing
-                            variable en-bool is nil.std.nildata::bool_value with `value` being en-val
-                            when not en-bool.is-error with nothing then
-                                set config.enabled to en-bool.unwrap with nothing
-                            end when
-                        end when
-                    end block
-                    otherwise begin block
-                        variable unused is 0
-                    end block
-                end consider
+            when given equals "--staged" then
+                give (audit-index with root being root)
             end when
-            !!! gateBuild.
-            variable gate-result is nil.std.nildata::object_get with `value` being audit, key being "gateBuild"
-            when not gate-result.is-error with nothing then
-                consider gate-result
-                    when Result.Ok holding gt then begin block
-                        when gt.is-some with nothing then
-                            variable gt-val as nil.std.nildata.Value is gt.unwrap with nothing
-                            variable gt-bool is nil.std.nildata::bool_value with `value` being gt-val
-                            when not gt-bool.is-error with nothing then
-                                set config.gate-build to gt-bool.unwrap with nothing
-                            end when
-                        end when
-                    end block
-                    otherwise begin block
-                        variable unused is 0
-                    end block
-                end consider
+            variable acceptance is (load-policy with root being root, override-path being "")
+            set acceptance.enabled to yes
+            set acceptance.secrets to yes
+            set acceptance.gate-build to yes
+            set acceptance.integrity to yes
+            give (audit-target with root being root, target being root, policy being acceptance, accept being yes)
+        otherwise when given equals "--config" or given equals "--detectors" then
+            when i is at least (arg_count with nothing) then
+                give (audit-usage with nothing)
             end when
-            !!! sweepMinutes.
-            variable sweep-result is nil.std.nildata::object_get with `value` being audit, key being "sweepMinutes"
-            when not sweep-result.is-error with nothing then
-                consider sweep-result
-                    when Result.Ok holding sw then begin block
-                        when sw.is-some with nothing then
-                            variable sw-val as nil.std.nildata.Value is sw.unwrap with nothing
-                            variable sw-num is nil.std.nildata::as_i64 with `value` being sw-val
-                            when not sw-num.is-error with nothing then
-                                set config.sweep-minutes to sw-num.unwrap with nothing
-                            end when
-                        end when
-                    end block
-                    otherwise begin block
-                        variable unused is 0
-                    end block
-                end consider
+            variable option is arg with index being i
+            when option equals "" or (nil.std.text::starts_with with s being option, prefix being "--") then
+                give (audit-usage with nothing)
             end when
-            !!! detectors (the array of names).
-            variable det-result is nil.std.nildata::object_get with `value` being audit, key being "detectors"
-            when not det-result.is-error with nothing then
-                consider det-result
-                    when Result.Ok holding dt then begin block
-                        when dt.is-some with nothing then
-                            variable det-val as nil.std.nildata.Value is dt.unwrap with nothing
-                            !!! The array's items are read back as text, using the
-                            !!! nildata array API (array_get + size), not object_get.
-                            variable det-list as array of text is []
-                            variable det-size-result is nil.std.nildata::size with `value` being det-val
-                            variable det-count as number is 0
-                            when not det-size-result.is-error with nothing then
-                                set det-count to det-size-result.unwrap with nothing
-                            end when
-                            variable idx as number is 0
-                            repeat while idx is less than det-count
-                                variable item-result is nil.std.nildata::array_get with `value` being det-val, index being idx
-                                when item-result.is-error with nothing then
-                                    set idx to idx plus 1
-                                otherwise
-                                    consider item-result
-                                        when Result.Ok holding it then begin block
-                                            when it.is-some with nothing then
-                                                variable item-val as nil.std.nildata.Value is it.unwrap with nothing
-                                                variable item-text is nil.std.nildata::text_value with `value` being item-val
-                                                when not item-text.is-error with nothing then
-                                                    append item-text.unwrap with nothing to det-list
-                                                end when
-                                            end when
-                                        end block
-                                        otherwise begin block
-                                            variable unused is 0
-                                        end block
-                                    end consider
-                                    set idx to idx plus 1
-                                end when
-                            end repeat
-                            when (the length of det-list) is greater than 0 then
-                                set config.detectors to det-list
-                            end when
-                        end when
-                    end block
-                    otherwise begin block
-                        variable unused is 0
-                    end block
-                end consider
-            end when
-        end block
-        otherwise begin block
-            variable unused is 0
-        end block
-    end consider
-    give config
-end paragraph
-
-!!! --- The integrity / tampering detector ------------------------------------
-!!!
-!!! A file's integrity is its hash.  The integrity detector records the hash of
-!!! every artifact it audits, so a later run can tell whether the file changed —
-!!! and a changed artifact that nobody changed on purpose is tampering.  The
-!!! detector keeps a manifest of hashes under the runtime audits area; a file
-!!! whose hash no longer matches the manifest is a finding, and a file that
-!!! appeared without being recorded is a finding too (something was added).
-!!!
-!!! This is the foundation for tampering detection: the same hash manifest, read
-!!! back, is how "this file changed since the last audit" is answered.  A
-!!! signature scheme (signing the manifest) lands on top of it; the hashes are the
-!!! first layer.
-public integrity-manifest-path receives root as text returns text begin paragraph
-    variable audits-dir is (audits-path with root being root)
-    give combine with part1 being audits-dir, part2 being "integrity-manifest.nildata"
-end paragraph
-
-!!! Hash one file and return its sha256 hex (empty when it cannot be read).
-public file-integrity-hash receives path as text returns text begin paragraph
-    variable reading is nil.std.io::read_bytes with path being path
-    when reading.is-error with nothing then
-        give ""
-    end when
-    variable digest is nil.std.io::sha256_hex with data being reading.unwrap with nothing
-    when digest.is-error with nothing then
-        give ""
-    end when
-    give digest.unwrap with nothing
-end paragraph
-
-!!! Scan a tree for integrity: record every file's hash, and report any file whose
-!!! hash changed since the last audit (tampering) or that appeared unrecorded.
-!!! The first run records the baseline; later runs compare against it.
-public scan-tree-for-integrity receives root as text returns array of finding begin paragraph
-    variable findings as array of finding is []
-    variable manifest-path is (integrity-manifest-path with root being root)
-    !!! Read the previous manifest (a path -> hash mapping, one per line).
-    variable previous as array of text is []
-    when exists with path being manifest-path then
-        variable reading is read-text with path being manifest-path
-        when not reading.is-error with nothing then
-            variable prev-lines is nil.std.text::split_lines with s being reading.unwrap with nothing
-            variable prev-count is vec-length with prev-lines
-            variable pi as number is 0
-            repeat while pi is less than prev-count
-                variable pl-result is vec-get with prev-lines, pi
-                consider pl-result
-                    when Option.Some holding pl then begin block
-                        append pl to previous
-                    end block
-                    otherwise begin block
-                        variable unused is 0
-                    end block
-                end consider
-                set pi to pi plus 1
-            end repeat
-        end when
-    end when
-    !!! Walk the tree and hash every audit file.
-    variable files as array of text is []
-    set files to (collect-audit-files with dir being root)
-    variable current as array of text is []
-    repeat for each file in files
-        variable hash as text is (file-integrity-hash with path being file)
-        when hash does not equal "" then
-            append (file plus "=" plus hash) to current
-        end when
-    end repeat
-    !!! Compare: a file in the previous manifest whose hash changed is tampering;
-    !!! a file in current that was not in previous is newly added (reported, not
-    !!! alarming — the first run adds everything).
-    variable was-first-run as boolean is (the length of previous) equals 0
-    repeat for each entry in previous
-        !!! The entry is "path=hash"; split it.
-        variable eq is nil.std.text::index_of with s being entry, needle being "="
-        when eq is greater than 0 then
-            variable old-path as text is nil.std.text::substring with s being entry, start being 0, length being eq
-            variable old-hash as text is nil.std.text::substring with s being entry, start being (eq plus 1), length being ((nil.std.text::length with s being entry) minus (eq plus 1))
-            !!! Find the current hash for this path.
-            variable new-hash as text is ""
-            repeat for each cur in current
-                variable cur-eq is nil.std.text::index_of with s being cur, needle being "="
-                when cur-eq is greater than 0 then
-                    variable cur-path as text is nil.std.text::substring with s being cur, start being 0, length being cur-eq
-                    when cur-path equals old-path then
-                        set new-hash to nil.std.text::substring with s being cur, start being (cur-eq plus 1), length being ((nil.std.text::length with s being cur) minus (cur-eq plus 1))
-                    end when
-                end when
-            end repeat
-            when new-hash does not equal "" then
-                when new-hash does not equal old-hash then
-                    variable f as finding is build finding with detector being "integrity", severity being "high", path being old-path, line being 0, message being "the file changed since the last audit — possible tampering", remediation being "verify the change was intentional; if not, restore the file from a trusted source and investigate"
-                    append f to findings
-                end when
+            when given equals "--config" and config equals "" then
+                set config to option
+            otherwise when given equals "--detectors" and detectors equals "" then
+                set detectors to option
             otherwise
-                !!! The file was in the manifest but is gone now.
-                variable f as finding is build finding with detector being "integrity", severity being "high", path being old-path, line being 0, message being "a recorded file is missing — possible tampering or deletion", remediation being "verify the file's absence was intentional; if not, restore it from a trusted source"
-                append f to findings
+                give (audit-usage with nothing)
             end when
+            set i to i plus 1
+        otherwise when given equals "--no-gate" and not no-gate then
+            set no-gate to yes
+        otherwise when target equals "" and given does not equal "" and not (nil.std.text::starts_with with s being given, prefix being "-") then
+            set target to nil.std.io::normalize with path being (nil.std.io::absolute with path being given)
+        otherwise
+            give (audit-usage with nothing)
         end when
     end repeat
-    !!! Write the current manifest (the new baseline).
-    variable manifest-content as text is ""
-    repeat for each entry in current
-        set manifest-content to manifest-content plus entry plus newline
-    end repeat
-    variable audits-dir is (audits-path with root being root)
-    variable made is create-directory-all with path being audits-dir
-    when not made.is-error with nothing then
-        variable written is write-text with path being manifest-path, content being manifest-content
-        variable unused-write is 0
+    variable policy is (load-policy with root being root, override-path being config)
+    when target equals "" then
+        set target to root
+    otherwise when target does not equal root then
+        !!! A targeted scan never creates or compares a partial baseline.
+        set policy.integrity to no
+        set policy.secrets to yes
+        set policy.enabled to yes
     end when
-    give findings
+    when detectors does not equal "" then
+        set policy.secrets to no
+        set policy.integrity to no
+        set policy.enabled to yes
+        variable names is nil.std.text::split with s being detectors, delimiter being ","
+        variable idx as number is 0
+        repeat while idx is less than (vec-length with names)
+            variable name is vec-get with names, idx
+            set policy to (select-detector with policy being policy, name being name.unwrap with nothing)
+            set idx to idx plus 1
+        end repeat
+        when policy.integrity and target does not equal root then
+            say "djinn audit: integrity requires the full project root"
+            give 1
+        end when
+    end when
+    when no-gate then
+        set policy.gate-build to no
+    end when
+    give (audit-target with root being root, target being target, policy being policy, accept being no)
 end paragraph
