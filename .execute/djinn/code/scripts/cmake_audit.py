@@ -1,5 +1,5 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
-"""Read-only credential preflight for local CMake inputs, including source units."""
+"""Read-only credential preflight for Djinn project and source package inputs."""
 
 from contextlib import contextmanager
 import os
@@ -25,11 +25,15 @@ _PROVIDER = re.compile(
     rb"gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{22}"
     rb"|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{35}"
     rb"|xox[baprs]-[a-zA-Z0-9-]{12}|(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16}"
-    rb"|glpat-[A-Za-z0-9_-]{20}|npm_[A-Za-z0-9]{32}|sk-[a-zA-Z0-9_-]{24}"
+    rb"|glpat-[A-Za-z0-9_-]{20}|npm_[A-Za-z0-9]{32}"
+    rb"|(?<![a-zA-Z0-9])sk-[a-zA-Z0-9_-]{24}"
 )
 _BEARER = re.compile(rb"(?i)\bbearer[ \t]{1,16}[a-z0-9._~+/-]{16,1024}")
 _TOKEN = re.compile(
     rb"""(?i)\b(?:token|secret)['"]?\s{0,32}[:=]\s{0,32}['"]([a-z0-9._~+/-]{16,1024})['"]"""
+)
+_RUST_REDACTION_TEST = re.compile(
+    rb"#\[test\]\s{1,32}fn\s{1,8}\w{0,96}redact\w{0,64}\(\)\s{0,16}\{\s{1,32}let \Z"
 )
 _PEM = re.compile(rb"-----BEGIN (?:[A-Z0-9]{1,40} ){0,4}PRIVATE KEY(?: BLOCK)?-----")
 _URL = re.compile(
@@ -51,6 +55,42 @@ _ASSIGN = re.compile(
 _PLACEHOLDERS = {b"none", b"null", b"true", b"false", b"changeme", b"placeholder",
                  b"redacted", b"example", b"dummy", b"your_password", b"your-password"}
 
+_SCRIPT = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+_MEMBER = re.compile(rb"[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)+")
+_TERNARY = re.compile(rb"""\?\s{0,16}(?:'[^'\r\n]{1,128}'|"[^"\r\n]{1,128}")\s{0,16}:\s{0,16}\Z""")
+_LABEL_PAIR = re.compile(
+    rb"""['"]([\w.-]{1,48})\.username['"]\s{0,8}:\s{0,8}(?:'[^'\r\n]{1,96}'|"[^"\r\n]{1,96}")"""
+    rb"""\s{0,8},\s{0,24}['"]\1\.\Z"""
+)
+_PASSWORD_CAPTIONS = {label.encode() for label in
+                      ("Password", "Passwort", "Parolă", "Пароль", "Mot de passe", "Contraseña")}
+
+
+def _source_expression(data, match, suffix):
+    """Classify syntax at a candidate, without skipping nearby text or provider rules."""
+    quoted, single, bare = match.groups()
+    before = data[max(0, match.start() - 320):match.start()]
+    if suffix == ".matrix":
+        # This form decoding example represents the three-byte text a&b.
+        return (bare == b"a%26b" and match[0].startswith(b"password=")
+                and before.endswith((b'plus "name=ada+lovelace&', b'expected being "name=ada+lovelace&'))
+                and data[match.end():match.end() + 1] == b'"')
+    if suffix not in _SCRIPT:
+        return False
+    if bare:
+        if not _MEMBER.fullmatch(bare):
+            return False
+        # Limit references to object fields, type members and variable declarations.
+        lhs = match[0][:-len(bare)].rstrip()
+        return ((lhs.endswith(b":") and before.rstrip().endswith((b"{", b",", b";")))
+                or (lhs.endswith(b"=") and re.search(rb"\b(?:let|var|const)\s{1,16}\Z", before)))
+    # In a conditional expression the colon separates the two display alternatives.
+    end = match.start(1 if quoted else 2) - 1
+    if _TERNARY.search(data[max(0, end - 192):end]):
+        return True
+    return ((quoted or single) in _PASSWORD_CAPTIONS and match[0].startswith((b"password'", b'password"'))
+            and _LABEL_PAIR.search(before))
+
 
 def _literal(value: bytes) -> bool:
     value = value.strip()
@@ -59,16 +99,34 @@ def _literal(value: bytes) -> bool:
             and bool(value.strip(b"*")))
 
 
-def _finding(data: bytes, *, config=False):
+def _finding(data: bytes, *, config=False, suffix="", previous=0, final=True):
     for rule, kind in ((_PROVIDER, "provider token"), (_PEM, "private key"),
-                       (_BEARER, "bearer token"), (_TOKEN, "credential assignment")):
-        match = rule.search(data)
-        if match:
-            return kind, match.start()
+                       (_BEARER, "bearer token")):
+        for match in rule.finditer(data):
+            # Reconsider split matches, but never reinterpret the start of the
+            # overlapping window as a new word boundary in already checked text.
+            if match.end() > previous:
+                return kind, match.start()
+    for match in _TOKEN.finditer(data):
+        if match.end() <= previous:
+            continue
+        # A known display sentinel is the first binding of a Rust redaction
+        # test. Keep scanning the rest of the line, including other bindings.
+        if (suffix == ".rs" and match[1] == b"private-display-value"
+                and match[0].startswith(b'secret = "')
+                and _RUST_REDACTION_TEST.search(data[max(0, match.start() - 320):match.start()])):
+            continue
+        return "credential assignment", match.start()
     for match in _URL.finditer(data):
         if not match["password"].startswith((b"$", b"{", b"<")):
             return "credential in URL", match.start()
     for match in _ASSIGN.finditer(data):
+        # A bare expression may continue in the next read. Wait for its
+        # delimiter before deciding whether this is a reference or a literal.
+        if not final and match.end() == len(data) and match[3]:
+            continue
+        if match.end() <= previous or _source_expression(data, match, suffix):
+            continue
         quoted, single, bare = match.groups()
         value = quoted or single or bare
         # A bare identifier in source is usually a variable, not a password.
@@ -117,7 +175,8 @@ def _scan(fd: int, path: Path) -> None:
             raise ValueError("CMake audit: input changed during scan")
         # Common UTF-16 project files have NULs between their ASCII code units.
         block = tail + part.replace(b"\0", b"")
-        result = _finding(block, config=config)
+        result = _finding(block, config=config, suffix=path.suffix.lower(),
+                          previous=max(0, len(tail) - 1), final=total == before.st_size)
         if result:
             kind, offset = result
             number = line + block.count(b"\n", 0, offset)
