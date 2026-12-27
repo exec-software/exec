@@ -57,6 +57,12 @@ names such as `readme.md` and `license` for project files.
 
 ## Build an application or SDK
 
+For an [existing repository](docs/projects.md), point an external kit at
+the project with `--project DIR`. A small manifest lets you check the
+repository and package selected Git sources while keeping its layout
+and license. Build and test commands, locked Cargo workspaces and Python
+environment preparation are opt-in.
+
 Use `.execute/djinn.an check`, `build` and `test` with a NIL application or a
 [CMake project](docs/cmake.md). The CMake driver also supports `ci` and
 `package`. A source unit can carry its own version, share its parent's build
@@ -66,7 +72,7 @@ and the paths to each output.
 ## Build Djinn from source
 
 Djinn is written in Matrix. To rebuild it, use a
-[NIL Framework](https://github.com/exec-software/exec-nil-framework)
+[NIL Framework](https://github.com/exec-software/exec-nilf)
 SDK with the file, text, process and markup functions checked by the
 [build script](.execute/djinn/code/scripts/build.sh). Set `NIL_SDK` to the
 SDK root or a built framework source tree.

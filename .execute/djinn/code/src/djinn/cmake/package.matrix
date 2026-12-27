@@ -47,7 +47,7 @@ has-driver receives path as text returns boolean begin paragraph
 end paragraph
 
 public cmake-selected receives command as text returns boolean begin paragraph
-    when command equals "ci" or command equals "package" then give yes end when
+    when command equals "ci" or command equals "package" or command equals "prepare" then give yes end when
     when command does not equal "run" and command does not equal "clean" and
          (arg_count with nothing) is greater than 1 then
         when (arg with index being 1) equals "--project" then give yes end when
@@ -92,7 +92,7 @@ public cmake-run returns number begin paragraph
         "folder = bundle.parent / 'djinn/code/scripts'" plus newline plus
         "for name in ('cmake_driver.py', 'cmake_audit.py'):" plus newline plus
         "    p = folder / name" plus newline plus
-        "    if not p.is_file() or p.resolve()!=p: sys.exit('djinn: missing or unsafe CMake provider')" plus newline plus
+        "    if not p.is_file() or p.resolve()!=p: sys.exit('djinn: missing or unsafe project provider')" plus newline plus
         "sys.path.append(str(folder))" plus newline plus
         "from cmake_driver import main" plus newline plus
         "sys.exit(main(bundle, sys.argv[1:]))") to args
@@ -103,7 +103,7 @@ public cmake-run returns number begin paragraph
     end repeat
     value ran is nil.std.system.process::run_foreground with "python3", args
     when ran.is-error with nothing then
-        say "djinn: CMake projects require Python 3.9 or newer on Linux"
+        say "djinn: project drivers require Python 3.9 or newer on Linux"
         give 1
     end when
     give ran.unwrap with nothing

@@ -1,0 +1,58 @@
+# ADR 0012: Use a standalone project manifest and explicit recipes
+
+- Status: Proposed
+- Date: 2026-12-27
+
+## Context
+
+Many existing repositories have no CMake project or embedded kit. A library,
+a training project and a Cargo workspace may each have a different license,
+layout and release process. An initial inspection must leave them intact.
+It must also be possible to prepare a source package without starting
+training, downloading dependencies or running an application.
+
+## Decision
+
+Add `project` and `project-unit` drivers beside the existing CMake drivers.
+Keep one Matrix entry point, the bundled NILData parser and the external
+kit's Python providers. Read the existing manifest in place. License and
+version files are optional, explicitly named project inputs. Inspect and check
+validate the declarations without running recipes or writing project files.
+
+Package only selected regular files that match the Git index. Verify the
+copied bytes against the indexed object IDs before archiving. Use normalized
+modes and deterministic ordering. Keep the existing CMake export behavior
+for projects that already rely on it.
+
+A build or test is one explicit argument vector run in the project directory.
+A Cargo workspace can opt into locked offline builds and tests. A separate
+Python prepare operation requires hashed pins and creates a fresh environment.
+A local wheel directory supports disconnected preparation.
+
+## Consequences
+
+Existing repositories can adopt the kit one manifest at a time. Contributors
+must stage selected files first. A checkout with line-ending conversion or
+smudge filters can differ from the indexed bytes and fail packaging. Package
+submodules independently. An offline Cargo build needs a populated cache.
+Python lock authors must include transitive dependencies. Programs run with
+the caller's permissions, so the user must trust any recipe they invoke.
+
+## Verification
+
+Follow the [standalone project guide](../projects.md). From a kit checkout
+with Git, Python venv support, Rust, CMake and a C++ toolchain, run the
+offline suites with the following commands.
+
+```sh
+set -e
+for suite in .execute/djinn/code/scripts/test_*.py; do
+    python3 -I -B "$suite"
+done
+```
+
+The CLI fixtures check an existing private license, matching standalone and
+mounted archives, an unstaged edit, a redacted credential finding, independent
+commands and failure propagation. They also build and test a local Rust
+workspace and install a synthetic hashed Python wheel. Check that the Rust
+tests ran on a host with Cargo and rustc available.
