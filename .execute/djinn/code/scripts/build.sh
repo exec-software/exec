@@ -1,13 +1,12 @@
 #!/bin/sh
-# build.sh — build djinn with nilbuild (the NIL project driver), then install
+# build.sh — bundle Djinn with nilcompiler, then install
 # the passing build to .execute/djinn.an.
 #
-# nilbuild drives the project from nil.project.nildata (the nil.project.v1
-# manifest); the bundle target is what ships, because the tool is an embedded
+# The bundle target is what ships, because the tool is an embedded
 # VM and dir.* has no native lowering — a natively built djinn could not
 # walk a tree.  That is measured, not preferred.
 #
-# Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
+# Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 set -eu
 
 script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
@@ -35,13 +34,13 @@ resolve_sdk() {
     # Flat SDK layout.  -f guards against a directory of the same name (the
     # framework repo has a nilcompiler/ source directory at its root, and -x is
     # true for a traversable directory).
-    if [ -f "$_root/nilcompiler" ] && [ -x "$_root/nilcompiler" ] && [ -d "$_root/nilstd" ]; then
+    if [ -f "$_root/nilcompiler" ] && [ -x "$_root/nilcompiler" ] && [ -f "$_root/nilstd/prelude.ny" ]; then
         compiler="$_root/nilcompiler"
         stdlib="$_root/nilstd"
         return 0
     fi
     # Framework source-tree layout.
-    if [ -f "$_root/build/bin/nilcompiler" ] && [ -x "$_root/build/bin/nilcompiler" ] && [ -d "$_root/nilstd/src" ]; then
+    if [ -f "$_root/build/bin/nilcompiler" ] && [ -x "$_root/build/bin/nilcompiler" ] && [ -f "$_root/nilstd/src/prelude.ny" ]; then
         compiler="$_root/build/bin/nilcompiler"
         stdlib="$_root/nilstd/src"
         return 0
@@ -49,14 +48,11 @@ resolve_sdk() {
     return 1
 }
 
-# Does this stdlib carry the functions djinn's own source calls?  A stale nilstd
-# that lacks these is the failure mode this check exists to catch; it is not a
-# general capability audit (read_rooted_snapshot and from_bytes are nil-web's
-# concern, installed by install-runtime.sh, not djinn's).
+# Check both the original documentation APIs and the CMake provider bridge.
 stdlib_is_capable() {
-    grep -rqs "pub fn directory_names" "$1" || return 1
-    grep -rqs "pub fn directory_exists" "$1" || return 1
-    grep -rqs "pub fn escape_text" "$1" || return 1
+    for api in directory_names directory_exists escape_text read_regular_bytes from_bytes to_json run_foreground; do
+        grep -rqs "pub fn $api" "$1" || return 1
+    done
     return 0
 }
 
@@ -65,23 +61,25 @@ stdlib=""
 for candidate in \
     "${NIL_SDK:-}" \
     "$exec_dir/djinn-runtime/nil-sdk/bin" \
-    /home/nathan/Desktop/exec-nil-framework/sdk \
-    /home/nathan/Desktop/exec-nil-framework
+    "$exec_dir/djinn-runtime/nil-sdk" \
+    "$exec_dir/../../exec-nil-framework"
 do
-    [ -n "$candidate" ] && [ -d "$candidate" ] || continue
+    [ -n "$candidate" ] || continue
     if resolve_sdk "$candidate" && stdlib_is_capable "$stdlib"; then
         break
     fi
     compiler=""
     stdlib=""
+    # An explicit SDK is a selection, not a hint to try an unrelated SDK.
+    if [ -n "${NIL_SDK:-}" ]; then break; fi
 done
 
 if [ -z "$compiler" ] || [ -z "$stdlib" ]; then
-    printf 'build: no capable NIL SDK found (need nilcompiler and a nilstd with directory_names, directory_exists and nil.std.markup::escape_text).  Set NIL_SDK, or run scripts/install-runtime.sh.\n' >&2
+    printf 'build: set NIL_SDK to a compatible SDK with nilcompiler and nilstd (directory, markup, regular file, text, JSON and foreground process APIs).\n' >&2
     exit 2
 fi
 
-printf '  ..   building djinn with nilbuild (compiler: %s)\n' "$compiler"
+printf '  ..   building Djinn with nilcompiler (%s)\n' "$compiler"
 mkdir -p "$code_dir/build"
 
 # The bundle: nilcompiler embeds the bytecode and the interpreter, which is
@@ -90,6 +88,9 @@ NIL_STRICT_BOUNDS=1 "$compiler" -I "$stdlib" -I "$code_dir/src" \
     "$code_dir/src/main.matrix" -o "$code_dir/build/djinn" >/dev/null
 
 # Install the passing build where the pipeline expects the tool.
-cp -- "$code_dir/build/djinn" "$exec_dir/djinn.an"
-chmod +x "$exec_dir/djinn.an"
+pending=$(mktemp "$exec_dir/.djinn.an.XXXXXXXX")
+trap 'rm -f -- "$pending"' EXIT
+cp -- "$code_dir/build/djinn" "$pending"
+chmod 755 "$pending"
+mv -fT -- "$pending" "$exec_dir/djinn.an"
 printf '  ok   djinn built and installed to .execute/djinn.an\n'

@@ -114,7 +114,7 @@ public detect-secret-kind receives line as text returns text begin paragraph
     when contains with s being line, needle being "rk_live_" then
         give "stripe-key"
     end when
-    !!! A password in a URL: scheme://user:password@host.
+    !!! A URL with a password between the username and the host.
     when contains with s being line, needle being "://" then
         when contains with s being line, needle being ":" then
             !!! A colon in the authority part (user:pass@) — but only flag it when

@@ -1,0 +1,110 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
+!!! Keep NILData parsing in the bundled VM, including during SDK bootstrap.
+book djinn.cmake
+
+read everything from nil.std.io
+read everything from nil.std.system
+read everything from nil.std.collections
+read nil.std.nildata
+read nil.std.system.process
+read nil.std.text
+read djinn.paths
+
+canon-name receives name as text returns boolean begin paragraph
+    give (nil.std.text::starts_with with name, "djinn.") and
+         (nil.std.text::ends_with with name, ".nildata") and
+         (nil.std.io::basename with path being name) equals name
+end paragraph
+
+!!! The provider requests one local project document over a pipe.
+public cmake-data returns number begin paragraph
+    when (arg_count with nothing) does not equal 2 then give 1 end when
+    value name is arg with index being 1
+    when not (canon-name with name) then give 1 end when
+    value raw is nil.std.io::read_regular_bytes with name, 1048576
+    when raw.is-error with nothing then give 1 end when
+    value parsed is nil.std.nildata::loads with (nil.std.text::from_bytes with (raw.unwrap with nothing))
+    when parsed.is-error with nothing then give 1 end when
+    value data is nil.std.nildata::to_json with (parsed.unwrap with nothing)
+    when data.is-error with nothing then give 1 end when
+    say (data.unwrap with nothing)
+    give 0
+end paragraph
+
+!!! A source unit may have neither an embedded Djinn nor a CMakeLists.
+has-driver receives path as text returns boolean begin paragraph
+    value raw is nil.std.io::read_regular_bytes with path, 1048576
+    when raw.is-error with nothing then give yes end when
+    value parsed is nil.std.nildata::loads with (nil.std.text::from_bytes with (raw.unwrap with nothing))
+    when parsed.is-error with nothing then give yes end when
+    value section is nil.std.nildata::object_get with (parsed.unwrap with nothing), "build"
+    when section.is-error with nothing then give yes end when
+    value maybe is section.unwrap with nothing
+    when maybe.is-none with nothing then give no end when
+    value entry is nil.std.nildata::object_get with (maybe.unwrap with nothing), "driver"
+    when entry.is-error with nothing then give yes end when
+    give (entry.unwrap with nothing).is-some with nothing
+end paragraph
+
+public cmake-selected receives command as text returns boolean begin paragraph
+    when command equals "ci" or command equals "package" then give yes end when
+    when command does not equal "run" and command does not equal "clean" and
+         (arg_count with nothing) is greater than 1 then
+        when (arg with index being 1) equals "--project" then give yes end when
+        when command equals "build" and (arg_count with nothing) is greater than 2 then
+            value verb is arg with index being 1
+            when verb equals "check" or verb equals "build" or verb equals "test" then
+                when (arg with index being 2) equals "--project" then give yes end when
+            end when
+        end when
+    end when
+    variable folder is get-current-directory with nothing
+    repeat while folder does not equal ""
+        variable has-canon as boolean is no
+        value listing is directory-names with path being folder
+        when listing.is-error with nothing then give no end when
+        value names is listing.unwrap with nothing
+        variable i as number is 0
+        repeat while i is less than (vec-length with names)
+            value item is vec-get with names, i
+            set i to i plus 1
+            value name is item.unwrap with nothing
+            when (canon-name with name) then
+                set has-canon to yes
+                when (has-driver with (combine with folder, name)) then give yes end when
+            end when
+        end repeat
+        when has-canon or (directory-exists with path being (exec-path with root being folder)) then
+            give (exists with path being (combine with folder, "CMakeLists.txt"))
+        end when
+        value above is parent with path being folder
+        when above equals folder then give no end when
+        set folder to above
+    end repeat
+    give no
+end paragraph
+
+!!! Resolve providers beside the running bundle, never in the selected project.
+public cmake-run returns number begin paragraph
+    variable args as array of text is ["-I", "-S", "-B", "-c"]
+    append ("import os,sys,pathlib" plus newline plus
+        "bundle = pathlib.Path('/proc', str(os.getppid()), 'exe').resolve(strict=True)" plus newline plus
+        "folder = bundle.parent / 'djinn/code/scripts'" plus newline plus
+        "for name in ('cmake_driver.py', 'cmake_audit.py'):" plus newline plus
+        "    p = folder / name" plus newline plus
+        "    if not p.is_file() or p.resolve()!=p: sys.exit('djinn: missing or unsafe CMake provider')" plus newline plus
+        "sys.path.append(str(folder))" plus newline plus
+        "from cmake_driver import main" plus newline plus
+        "sys.exit(main(bundle, sys.argv[1:]))") to args
+    variable i as number is 0
+    repeat while i is less than (arg_count with nothing)
+        append (arg with index being i) to args
+        set i to i plus 1
+    end repeat
+    value ran is nil.std.system.process::run_foreground with "python3", args
+    when ran.is-error with nothing then
+        say "djinn: CMake projects require Python 3.9 or newer on Linux"
+        give 1
+    end when
+    give ran.unwrap with nothing
+end paragraph

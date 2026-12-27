@@ -136,7 +136,7 @@ if [ -n "$project_name" ]; then
     canon="$root/djinn.$project_name.nildata"
     if [ -f "$canon" ]; then
         note "project canon already present: $canon (kept)"
-    elif printf 'nildata 1\nobject\n  schema is "djinn.project.v1"\n  name is "%s"\n  version is "v1-rc.1"\n  tags is an array\n    item is "matrix"\n    item is "ny"\n  end array\n  areas is an array\n    item is "code"\n    item is "docs"\n    item is "logs"\n  end array\n  build is an object\n    output is "djinn-void"\n    install is "djinn-runtime"\n    in-source-debug is "code"\n  end object\nend object\n' "$project_name" > "$canon" 2>/dev/null; then
+    elif printf 'nildata 1\nobject\n  schema is "djinn.project.v1"\n  name is "%s"\n  version is "v1-rc.1"\n  tags is an array\n    item is "matrix"\n    item is "ny"\n  end array\n  areas is an array\n    item is "code"\n    item is "docs"\n    item is "logs"\n  end array\n  build is an object\n    output is "djinn-void"\n    install is "djinn-runtime"\n    inSourceDebug is "code"\n  end object\nend object\n' "$project_name" > "$canon" 2>/dev/null; then
         ok "project canon written: djinn.$project_name.nildata"
         note "canon at $canon — the build pipeline reads this"
     else
