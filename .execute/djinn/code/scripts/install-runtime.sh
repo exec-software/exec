@@ -16,8 +16,8 @@
 # nilassembler 40.6 MB, both past the 10 MB shard ceiling, and an executable
 # cannot be sharded and still run.
 #
-# A version locates the current Djinn install. Check the actual tools and
-# nil-web APIs as well, since different SDK builds can share a version.
+# Prefer the SDK published by ./djinn sdk, then the version-matched CMake
+# package, then older layouts. Check the actual tools and nil-web APIs too.
 #
 # Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
 set -eu
@@ -61,6 +61,22 @@ select_sdk() {
     [ -n "$sdk" ]
 }
 
+# The SDK publisher can activate a single generation with an sdk symlink.
+# Only accept a direct child of the adjacent store. select_sdk also checks
+# the generation itself and its ancestors for links.
+select_current_sdk() {
+    current="$1/sdk"
+    if [ -L "$current" ]; then
+        target="$(readlink -- "$current")" || return 1
+        case "$target" in
+            /*) current="$target" ;;
+            *) current="$1/$target" ;;
+        esac
+        [ "${current%/*}" = "$1/.sdk.store/versions" ] || return 1
+    fi
+    select_sdk "$current"
+}
+
 printf '  ..   locating an SDK that carries the nil-web API\n'
 sdk=""
 if [ -n "${NIL_SDK:-}" ]; then
@@ -71,7 +87,9 @@ else
     for sdk_origin in exec-nilf exec-nil-framework; do
         framework="$workspace/$sdk_origin"
         [ -d "$framework" ] && [ ! -L "$framework" ] || continue
-        packages="$framework/.execute/djinn-void/packages"
+        output="$framework/.execute/djinn-void"
+        select_current_sdk "$output" && break
+        packages="$output/packages"
         release_file="$framework/VERSION"
         if [ -f "$release_file" ] && [ ! -L "$release_file" ]; then
             release="$(head -c 257 -- "$release_file")"
@@ -81,15 +99,8 @@ else
                 select_sdk "$packages/nil-framework-v$release" && break
             fi
         fi
-        versions="$framework/.sdk.store/versions"
-        current="$framework/sdk"
-        # The framework's SDK publisher points sdk at a managed generation.
-        if [ -L "$current" ]; then
-            current="$(cd -- "$current" 2>/dev/null && pwd -P)" || current=""
-            [ "${current%/*}" = "$versions" ] || current=""
-        fi
-        select_sdk "$current" && break
-        select_sdk "$versions"/* && break
+        select_current_sdk "$framework" && break
+        select_sdk "$framework/.sdk.store/versions"/* && break
     done
 fi
 [ -n "$sdk" ] || fail 'no capable packaged SDK found. Set NIL_SDK.'

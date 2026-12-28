@@ -178,17 +178,11 @@ else
     fail "could not write the audit entry"
 fi
 
-# 5. Djinn.  Source lives in .execute/djinn/code; the exe installs to
-#    .execute/djinn.an.  If the code is not written yet, say so plainly.
-if [ -d "$exec_dir/djinn/code" ] && [ -n "$(ls -A "$exec_dir/djinn/code" 2>/dev/null)" ]; then
-    step "djinn code present; build is Djinn's own job once it exists"
-    if [ -x "$exec_dir/djinn.an" ]; then
-        ok "djinn.an installed"
-    else
-        warn "djinn code present but djinn.an is not built yet"
-    fi
+# 5. Require the shipped tool before changing the project identity.
+if [ -f "$exec_dir/djinn.an" ] && [ -x "$exec_dir/djinn.an" ] && [ ! -L "$exec_dir/djinn.an" ]; then
+    ok "djinn.an installed"
 else
-    warn "djinn/code is empty: the tool is not written yet (nothing is built beyond the scaffold)"
+    fail "restore .execute/djinn.an or run sh .execute/djinn/code/scripts/build.sh with a current NIL SDK"
 fi
 
 # 6. Report honestly.
@@ -443,5 +437,9 @@ HOOK
 fi
 
 ok 'runtime layout ready'
-printf '\nNext: continue in Djinn — .execute/djinn.an once it is built.\n\n'
+if [ -x "$root/djinn" ]; then
+    printf '\nRun ./djinn inspect to check the project.\n\n'
+else
+    printf '\nRun .execute/djinn.an inspect to check the project.\n\n'
+fi
 exit 0

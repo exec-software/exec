@@ -21,7 +21,7 @@ git clone https://github.com/exec-software/exec.git exec-atlas
 cd exec-atlas
 git remote rename origin starter
 sh setup.sh --name atlas --without-forge --install-hook
-.execute/djinn.an inspect
+./djinn inspect
 ```
 
 Renaming the remote keeps the starter kit available for updates and leaves
@@ -46,17 +46,17 @@ tracked files and run it again. Use `sh setup.sh --debug` for more detail.
 
 ## Work with Djinn
 
-Run Djinn from the project root. Start with `.execute/djinn.an help` to list
+Run Djinn from the project root. Start with `./djinn help` to list
 the commands available in your checkout.
 
 | Command | What to look for |
 | --- | --- |
-| `.execute/djinn.an paths` | The active project root, standards and runtime directories |
-| `.execute/djinn.an version` | The installed Djinn version |
-| `.execute/djinn.an inspect` | Missing files, naming violations and differences in shared documents |
-| `.execute/djinn.an audit --staged` | Credential and private-file checks on the Git index |
-| `.execute/djinn.an vcs conflicts` | Unresolved Git conflicts and operations in progress |
-| `.execute/djinn.an doc` | A versioned HTML site and API reference under `.execute/djinn-void/doc/` |
+| `./djinn paths` | The active project root, standards and runtime directories |
+| `./djinn version` | The installed Djinn version |
+| `./djinn inspect` | Missing files, naming violations and differences in shared documents |
+| `./djinn audit --staged` | Credential and private-file checks on the Git index |
+| `./djinn vcs conflicts` | Unresolved Git conflicts and operations in progress |
+| `./djinn doc` | A versioned HTML site and API reference under `.execute/djinn-void/doc/` |
 
 Edit project-specific guides in [docs](docs/). Shared files with the same
 name in both locations are refreshed from the
@@ -71,7 +71,7 @@ repository and package selected Git sources while keeping its layout
 and license. Build and test commands, locked Cargo workspaces and Python
 environment preparation are opt-in.
 
-Use `.execute/djinn.an ci` with a managed NIL application, Rust root package
+Use `./djinn ci` with a managed NIL application, Rust root package
 or [CMake project](docs/cmake.md). Run individual stages with `check`,
 `build` and `test`. A CMake unit can share the parent build and ship a
 separately versioned archive. See the [Djinn guide](.execute/djinn/readme.md)
@@ -80,24 +80,26 @@ the experimental notebook workflow. Use synthetic notes during evaluation.
 
 ## Build Djinn from source
 
-Djinn is written in Matrix. To rebuild it, use a
-[NIL Framework](https://github.com/exec-software/exec-nilf)
-SDK with the file, text, process and markup functions checked by the
-[build script](.execute/djinn/code/scripts/build.sh). Set `NIL_SDK` to the
-SDK root or a built framework source tree.
+In a starter checkout, use a current [NIL Framework](https://github.com/exec-software/exec-nilf)
+SDK. The [bootstrap guide](docs/bootstrap.md#nil-framework-checkouts) covers
+the split repositories, runtime installation and SDK discovery.
 
 ```sh
-export NIL_SDK=/path/to/exec-nilf/sdk
-sh .execute/djinn/code/scripts/build.sh
-.execute/djinn.an version
-.execute/djinn.an inspect
+./djinn inspect
+./djinn ci
+.execute/djinn/code/build/djinn version
 ```
 
-The script replaces `.execute/djinn.an` with the new bundle. For the split
-framework, see [building the SDK from its pinned components](docs/bootstrap.md#nil-framework-checkouts).
-Djinn can find a sibling `exec-nilf` checkout automatically. The
-[project charter](docs/charter.md) and [roadmap](docs/roadmap.md) describe
-the wider build, test and release workflow and its implementation status.
+The root launcher forwards arguments to the shipped `.execute/djinn.an`.
+`./djinn ci` scans the tree and index, checks the project, runs its native
+tests and builds the CLI. Use `./djinn build` for a local build or
+`./djinn build --dashboard` for the dashboard with NIL Web installed.
+Outputs stay in `.execute/djinn/code/build/`. Review and install a tested
+bundle explicitly before committing a tool update.
+
+Once you rename the starter for a NIL application, add its own
+`nil.project.nildata` at the root, in `code/` or in `.execute/code/`.
+The embedded Djinn manifest is reserved for the starter.
 
 ## Contributors and license
 

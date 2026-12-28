@@ -118,6 +118,7 @@ class NilDispatchTests(unittest.TestCase):
         self.manifest.rename(nested)
         self.command("check")
         nested.unlink()
+        shutil.copyfile(KIT / "djinn.execute.nildata", self.root / "djinn.execute.nildata")
         self.command("test")
         self.assertEqual(self.calls(), [
             ["check", "--project", str(nested), "--sdk", str(sdk)],
@@ -153,6 +154,33 @@ class NilDispatchTests(unittest.TestCase):
         self.assertEqual([call[-1] for call in self.calls()],
                          list(map(str, (legacy, installed, current, current, installed))))
 
+    def test_launcher_sdk_precedes_packages_and_falls_back_when_incomplete(self):
+        framework = self.folder / "exec-nilf"
+        output = framework / ".execute/djinn-void"
+        package = fake_sdk(output / "packages/nilf-v1.0.0")
+        (framework / "VERSION").write_text("1.0.0\n")
+        generation = fake_sdk(output / ".sdk.store/versions/active")
+        link = output / "sdk"
+        link.symlink_to(generation.relative_to(output))
+        self.command("build")
+        (generation / "nilcompiler").unlink()
+        self.command("build")
+        self.assertEqual([call[-1] for call in self.calls()], [str(link), str(package)])
+
+    def test_dashboard_checks_and_builds_the_correct_locked_manifest(self):
+        sdk = fake_sdk(self.folder / "flat sdk")
+        self.env["NIL_SDK"] = str(sdk)
+        shutil.copyfile(KIT / "djinn.execute.nildata", self.root / "djinn.execute.nildata")
+        target = self.code / "nil.dashboard.project.nildata"
+        shutil.copyfile(SCRIPTS.parent / target.name, target)
+        self.assertIn("install NIL Web", self.command("build", "--dashboard", expected=1))
+        (self.execute / "djinn-runtime/nil-web/src/nilweb").mkdir(parents=True)
+        self.command("build", "--dashboard")
+        self.assertEqual(self.calls(), [
+            [verb, "--project", str(target), "--sdk", str(sdk), "--locked"]
+            for verb in ("check", "build")
+        ])
+
     def test_bootstrap_uses_split_package_and_supports_uninstalled_cmake_builds(self):
         script = self.code / "scripts/build.sh"
         script.parent.mkdir()
@@ -168,6 +196,10 @@ class NilDispatchTests(unittest.TestCase):
                                  text=True, capture_output=True, check=True)
             self.assertIn(f"({compiler})", run.stdout)
 
+        expect(package / "nilcompiler")
+        active = fake_sdk(framework / ".execute/djinn-void/sdk")
+        expect(active / "nilcompiler")
+        (active / "nilinterpreter").unlink()
         expect(package / "nilcompiler")
         (package / "nilinterpreter").chmod(0o600)
         expect(build / "build/bin/nilcompiler")
@@ -199,6 +231,7 @@ class NilDispatchTests(unittest.TestCase):
     def test_setup_creates_a_valid_field_name_and_preserves_project_edits(self):
         script = self.root / "setup.sh"
         shutil.copyfile(KIT / "setup.sh", script)
+        shutil.copy(DJINN, self.execute / "djinn.an")
         canon = self.root / "djinn.atlas.nildata"
         cmd = ["sh", script, "--without-forge", "--offline", "--name", "atlas"]
         subprocess.run(cmd, cwd=self.folder, env=self.env, capture_output=True, check=True)

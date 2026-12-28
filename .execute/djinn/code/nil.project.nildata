@@ -2,6 +2,7 @@ nildata 1
 object
   schema is "nil.project.v1"
   name is "djinn"
+  edition is "2026"
   entry is "src/main.matrix"
   includePaths is an array
     item is "src"

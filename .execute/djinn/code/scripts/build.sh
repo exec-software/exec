@@ -58,6 +58,7 @@ try_sdk() {
 
 try_checkout() {
     framework="$1"
+    try_sdk "$framework/.execute/djinn-void/sdk" && return 0
     release_file="$framework/VERSION"
     if [ -f "$release_file" ] && [ ! -L "$release_file" ]; then
         release="$(head -c 257 -- "$release_file")"

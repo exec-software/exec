@@ -280,6 +280,26 @@ exec "$scanner" audit --staged
         self.assertEqual(self.command("git", "config", "--get", "core.hooksPath").strip(),
                          str(custom))
 
+    def test_launcher_preserves_caller_directory_arguments_and_status(self):
+        launcher = self.root / "djinn"
+        shutil.copy(REPO / "djinn", launcher)
+        caller = self.root / "project with spaces"
+        caller.mkdir()
+        self.tool.write_text('#!/bin/sh\npwd\nprintf "%s\\n" "$@"\nexit 17\n')
+        result = subprocess.run([launcher, "run", "--", "--project", "two words", ""],
+                                cwd=caller, env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.stdout.splitlines(), [str(caller), "run", "--", "--project", "two words", ""])
+        self.tool.unlink()
+        self.assertIn("missing or unusable", self.command(launcher, "build", expected=1))
+
+    def test_git_only_setup_requires_the_bundle_before_renaming(self):
+        self.tool.unlink()
+        output = self.bootstrap("--name", "sample-app", expected=1)
+        self.assertIn("restore .execute/djinn.an", output)
+        self.assertFalse(self.canon.exists())
+        self.assertNotIn("runtime layout ready", output)
+
     def test_hook_requires_executable_and_local_worktree(self):
         self.tool.chmod(0o644)
         self.bootstrap("--install-hook", expected=1)

@@ -81,6 +81,8 @@ framework-package receives checkout as text returns text begin paragraph
 end paragraph
 
 framework-sdk receives checkout as text returns text begin paragraph
+    value generated is combine with checkout, ".execute/djinn-void/sdk"
+    when sdk-is-complete with sdk-root being generated then give generated end when
     value packaged is framework-package with checkout being checkout
     when packaged does not equal "" then give packaged end when
     when sdk-is-complete with sdk-root being checkout then give checkout end when
@@ -394,7 +396,7 @@ end paragraph
 !!! child process and report what happened.  The output is the child's combined
 !!! stdout and stderr; the exit code is nilbuild's.  A child that cannot be
 !!! started or that overruns the timeout is an error, named plainly.
-public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as text, action as text, args as array of text, locked as boolean returns number begin paragraph
+public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as text, action as text, args as array of text, locked as boolean, dashboard as boolean returns number begin paragraph
     when action equals "live" then
         give (live-project with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being project-dir, args being args)
     end when
@@ -402,7 +404,9 @@ public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as
     variable full-args as array of text is []
     append action to full-args
     append "--project" to full-args
-    append (combine with part1 being project-dir, part2 being "nil.project.nildata") to full-args
+    variable manifest-name is "nil.project.nildata"
+    when dashboard then set manifest-name to "nil.dashboard.project.nildata" end when
+    append (combine with part1 being project-dir, part2 being manifest-name) to full-args
     append "--sdk" to full-args
     append sdk-root to full-args
     !!! Every project read can resolve packages, including check and test.
@@ -519,6 +523,13 @@ public build-command-run receives root as text, subject as audit-subject returns
         give 1
     end when
     when option equals "project" then set i to i plus 2 end when
+    variable dashboard is no
+    when action equals "build" and i is less than (arg_count with nothing) then
+        when (arg with index being i) equals "--dashboard" then
+            set dashboard to yes
+            set i to i plus 1
+        end when
+    end when
     variable args as array of text is []
     when i is less than (arg_count with nothing) then
         when action does not equal "run" and action does not equal "live" then
@@ -550,6 +561,10 @@ public build-command-run receives root as text, subject as audit-subject returns
         give gate
     end when
     value project is (read-build-project with root being root)
+    when dashboard and project.name does not equal "execute" then
+        say "djinn build --dashboard: expected the Execute starter checkout"
+        give 1
+    end when
     when action equals "ci" then
         value git-path is combine with part1 being root, part2 being ".git"
         when (nil.std.io::directory_exists with path being git-path) or (exists with path being git-path) then
@@ -578,11 +593,18 @@ public build-command-run receives root as text, subject as audit-subject returns
         give 1
     end when
     variable manifest-dir is (find-manifest-dir with root being root)
-    !!! The starter builds Djinn itself. Other projects must have their own
-    !!! application manifest before CI can report a successful build.
-    when action equals "ci" and project.name does not equal "execute" and manifest-dir equals (combine with part1 being root, part2 being ".execute/djinn/code") then
-        say "djinn ci: found only Djinn's bundled manifest, expected a project nil.project.nildata"
+    !!! Only the starter may use the tool as its application.
+    value tool-dir is combine with root, ".execute/djinn/code"
+    when project.name does not equal "execute" and manifest-dir equals tool-dir then
+        say "djinn: found only Djinn's bundled manifest, expected a project nil.project.nildata"
         give 1
+    end when
+    when dashboard then
+        set manifest-dir to tool-dir
+        when not (nil.std.io::directory_exists with path being (combine with root, ".execute/djinn-runtime/nil-web/src/nilweb")) then
+            say "djinn build --dashboard: install NIL Web with sh .execute/djinn/code/scripts/install-runtime.sh"
+            give 1
+        end when
     end when
     when manifest-dir equals "" then
         say "djinn: no nil.project.nildata found under " plus root
@@ -596,9 +618,11 @@ public build-command-run receives root as text, subject as audit-subject returns
     variable nilbuild is (nilbuild-in with sdk-root being sdk-root)
     variable steps as array of text is [action]
     when action equals "ci" then set steps to ["check", "test", "build"] end when
+    when dashboard then set steps to ["check", "build"] end when
     repeat for each step in steps
         when action equals "ci" then say ("djinn ci: nil " plus step) end when
-        value status is (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being manifest-dir, action being step, args being args, locked being (action equals "ci"))
+        value status is (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being manifest-dir,
+            action being step, args being args, locked being (action equals "ci" or dashboard), dashboard being dashboard)
         when status does not equal 0 then give status end when
     end repeat
     give 0

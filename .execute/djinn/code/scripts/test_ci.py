@@ -199,7 +199,10 @@ class CiTests(unittest.TestCase):
         embedded = self.root / ".execute/djinn/code/nil.project.nildata"
         embedded.parent.mkdir(parents=True)
         embedded.write_text(APPLICATION.replace('"sample"', '"djinn"'))
-        self.invoke("ci", code=1)
+        for action in ("ci", "check", "build", "test", "run", "live"):
+            with self.subTest(action=action):
+                self.assertIn("bundled manifest", self.invoke(action, code=1))
+        self.invoke("build", "--dashboard", code=1)
 
     def test_unknown_extra_and_incomplete_arguments_do_not_launch_tools(self):
         for args in (

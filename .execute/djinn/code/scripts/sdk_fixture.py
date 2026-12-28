@@ -9,6 +9,7 @@ import re
 def candidates(root, explicit):
     if explicit:
         yield root
+    yield root / ".execute/djinn-void/sdk"
     version = root / "VERSION"
     if version.is_file() and not version.is_symlink():
         with version.open("rb") as stream:

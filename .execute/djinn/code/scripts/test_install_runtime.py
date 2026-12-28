@@ -102,6 +102,49 @@ class RuntimeInstallerTests(unittest.TestCase):
         self.install()
         self.assertIn('id is "newer"', self.receipt.read_text())
 
+    def test_launcher_sdk_precedes_matching_package_but_respects_override(self):
+        output = self.packages.parent
+        current = output / "sdk"
+        shutil.copytree(self.sdk, self.packages / "nilf-v1.2.3")
+        (self.framework / "VERSION").write_text("1.2.3\n")
+        shutil.copytree(self.sdk, current)
+        (current / "marker").write_text("launcher")
+        marker = self.runtime / "nil-sdk/bin/marker"
+        self.install()
+        self.assertEqual(marker.read_text(), "launcher")
+        generation = output / ".sdk.store/versions/active"
+        generation.parent.mkdir(parents=True)
+        current.rename(generation)
+        current.symlink_to(generation.relative_to(output))
+        self.install()
+        self.assertEqual(marker.read_text(), "launcher")
+        self.assertIn('id is "active"', self.receipt.read_text())
+        self.assertFalse((self.runtime / "nil-sdk/bin").is_symlink())
+        self.install(NIL_SDK=self.sdk)
+        self.assertFalse(marker.exists())
+        self.assertIn('origin is "NIL_SDK"', self.receipt.read_text())
+
+    def test_launcher_ignores_incomplete_external_and_inactive_generations(self):
+        output = self.packages.parent
+        current = output / "sdk"
+        versions = output / ".sdk.store/versions"
+        shutil.copytree(self.sdk, self.packages / "nilf-v1.2.3")
+        (self.framework / "VERSION").write_text("1.2.3\n")
+        shutil.copytree(self.sdk, versions / "inactive")
+        shutil.copytree(self.sdk, versions / "incomplete")
+        (versions / "incomplete/nilinterpreter").unlink()
+        (versions / "linked").symlink_to(versions / "inactive")
+        for target in (versions / "incomplete", versions / "missing", versions / "linked",
+                       self.sdk, self.packages / "nilf-v1.2.3"):
+            with self.subTest(target=target):
+                current.symlink_to(target)
+                self.install()
+                self.assertIn('id is "nilf-v1.2.3"', self.receipt.read_text())
+                current.unlink()
+        (self.framework / "VERSION").write_text("1.2.4\n")
+        self.install()
+        self.assertIn('origin is "exec-nil-framework"', self.receipt.read_text())
+
     def test_discovery_ignores_external_links_and_rejects_linked_package_contents(self):
         self.packages.mkdir(parents=True)
         (self.framework / "VERSION").write_text("2.0.0\n")

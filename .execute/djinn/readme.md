@@ -25,16 +25,20 @@ another managed checkout. Djinn audits the tree and Git index, checks the
 repository and version, then checks, tests and builds the application.
 See [bootstrap](../../docs/bootstrap.md) for the NIL and Rust requirements
 and optional Git hook. For a single stage, use `check`, `test`, `build` or
-`run`. To rebuild the installed Djinn bundle, set `NIL_SDK`
+`run`. To build the starter itself, set `NIL_SDK`
 to a compatible SDK or built [NIL Framework checkout](../../docs/bootstrap.md#nil-framework-checkouts),
 then run the following.
 
 ```sh
-.execute/djinn/code/scripts/build.sh
+./djinn ci
 for suite in .execute/djinn/code/scripts/test_*.py; do
     python3 -I "$suite" || exit 1
 done
 ```
+
+For the dashboard run `./djinn build --dashboard` after installing NIL Web.
+See [building the starter tools](../../docs/bootstrap.md#build-the-starter-tools)
+for the output locations and recovery steps.
 
 The suites use disposable projects, local Git repositories and generated test
 data. They require Git, Python and the notebook's cryptography dependency.

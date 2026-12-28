@@ -1,0 +1,11 @@
+#!/bin/sh
+# Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
+# Keep the caller's working directory and pass every argument to Djinn.
+set -eu
+kit=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd)
+tool="$kit/.execute/djinn.an"
+if [ ! -f "$tool" ] || [ ! -x "$tool" ] || [ -L "$tool" ]; then
+    printf '%s\n' 'Djinn is missing or unusable. Restore the tracked bundle or run sh .execute/djinn/code/scripts/build.sh from the kit root.' >&2
+    exit 1
+fi
+exec "$tool" "$@"

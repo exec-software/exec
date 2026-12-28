@@ -116,8 +116,7 @@ before using `.execute/djinn.an audit --accept-integrity`.
 [Forge](https://github.com/exec-software/exec-forge) is a Rust example. Use
 the current starter's `ci --project DIR` with its checkout. Forge 0.2.0's
 bundled CLI predates this command. Its release qualification remains separate.
-To rebuild Djinn itself, run `.execute/djinn/code/scripts/build.sh` against
-a current SDK.
+To build Djinn itself, run `./djinn ci` in the Execute starter with a current SDK.
 
 ## NIL Framework checkouts
 
@@ -130,9 +129,8 @@ with the [CMake prerequisites](cmake.md), run the following.
 
 ```sh
 git clone --recurse-submodules https://github.com/exec-software/exec-nilf.git ../exec-nilf
-.execute/djinn.an package --project ../exec-nilf
-sh .execute/djinn/code/scripts/build.sh
-.execute/djinn.an inspect
+./djinn package --project ../exec-nilf
+./djinn ci
 ```
 
 For an existing clean clone, use `git -C ../exec-nilf submodule update --init --recursive`
@@ -143,8 +141,9 @@ before either command can configure CMake.
 For a reproducible selection, set `NIL_SDK` to a specific flat SDK directory.
 An explicit selection never falls back to an unrelated checkout. With no
 override, Djinn checks the project runtime, then sibling `exec-nilf` and
-`exec-nil-framework` directories. Within a checkout, it looks for the
-package matching `VERSION` under `.execute/djinn-void/packages/`, then a
+`exec-nil-framework` directories. Within a checkout it first checks the active
+SDK under `.execute/djinn-void/sdk` produced by the framework launcher’s
+`./djinn sdk` command when available. It then checks the package matching `VERSION` under `.execute/djinn-void/packages/`, then a
 source build under `build/bin` or an installed `sdk/`. For example, version
 `1.0.0` produces `nilf-v1.0.0/`. The bundle build also accepts the uninstalled
 compiler in `.execute/djinn-void/cmake/bin` or `build/cmake/bin`.
@@ -156,6 +155,28 @@ It copies a packaged SDK and the web sources. It also accepts the earlier
 `exec-nil-framework-web` directory name. Set `NILWEB` to choose another
 source checkout and `NIL_SDK` to choose another flat package. Keep runtime
 files and backups local.
+
+## Build the starter tools
+
+Run `./djinn ci` for the CLI and `./djinn build --dashboard` for the optional
+dashboard. The latter needs the NIL Web sources installed above. Both
+use checked-in NIL manifests and the 2026 edition. The outputs are
+`.execute/djinn/code/build/djinn` and `.execute/djinn/code/build/djinn-dash`.
+After reviewing the outputs, install only the bundles you intend to update.
+For example, from the starter root, install a tested CLI with the following.
+
+```sh
+install -m 755 .execute/djinn/code/build/djinn .execute/djinn.an
+./djinn version
+```
+
+If the shipped CLI is missing, restore it from Git. The standalone compiler
+bootstrap `sh .execute/djinn/code/scripts/build.sh` can recover the CLI when
+a working bundle is unavailable. The compatibility installer
+`sh .execute/djinn/code/scripts/build-dashboard.sh` delegates its build to
+Djinn and installs the result. Changes to a tracked bundle or the local
+runtime receipt can trigger the integrity check. Review the changes before
+accepting an updated baseline.
 
 ## Proposed managed project wizard
 
