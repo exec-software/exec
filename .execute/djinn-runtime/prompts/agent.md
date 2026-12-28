@@ -65,8 +65,10 @@ replaces the staged audit.
 
 ## How to work
 
-- Keep commits focused. For authorized publication, open the pull request
-  early and resolve merge conflicts as part of the work.
+- After each completed unit of work, run checks, audit the staged diff,
+  commit, push the working branch and open a pull request. Update an existing
+  PR for the same unit. Share the link, test steps and outstanding checks.
+  Resolve conflicts and retest. Leave merging to the reviewer unless authorized.
 - Document shared-tooling changes in the support project and its consumer.
   Keep changes within the authorized scope.
 - **Verify the artifact.** "Supported in code" is not "present in the running
