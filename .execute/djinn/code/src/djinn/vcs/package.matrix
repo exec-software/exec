@@ -18,13 +18,28 @@ constant VCS_LAUNCH as text is "import os, pathlib, runpy, sys" plus newline plu
     "sys.path.append(str(scripts))" plus newline plus
     "runpy.run_path(str(script), run_name='__main__', init_globals={'DJINN': bundle})"
 
-public vcs-run returns number begin paragraph
-    variable args as array of text is ["-I", "-B", "-c", VCS_LAUNCH, "vcs.py"]
+provider-args receives script as text returns array of text begin paragraph
+    variable args as array of text is ["-I", "-B", "-c", VCS_LAUNCH, script]
     variable i as number is 1
     repeat while i is less than (arg_count with nothing)
         append (arg with index being i) to args
         set i to i plus 1
     end repeat
+    give args
+end paragraph
+
+public home-run returns number begin paragraph
+    value args is provider-args with "home.py"
+    value ran is nil.std.system.process::run_foreground with "python3", args
+    when ran.is-error with nothing then
+        say "djinn home: cannot start the local provider"
+        give 1
+    end when
+    give ran.unwrap with nothing
+end paragraph
+
+public vcs-run returns number begin paragraph
+    value args is provider-args with "vcs.py"
     value ran is nil.std.system.process::run_wait with "python3", args
     when not (ran.is-error with nothing) then
         value outcome is ran.unwrap with nothing

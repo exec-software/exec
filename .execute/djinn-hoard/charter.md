@@ -46,5 +46,6 @@ compatible driver. See [versioning](versioning.md).
 
 ## Surfaces
 
-The CLI is the current interface for maintainers and automation. A native
-GUI and a shared dashboard remain on the roadmap.
+Maintainers and automation use the CLI. [Djinn Home](home.md) brings
+the same project report and selected VCS actions to a local Lambda window.
+The web dashboard is deprecated. Hosted reporting remains out of scope.

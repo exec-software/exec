@@ -158,10 +158,15 @@ files and backups local.
 
 ## Build the starter tools
 
-Run `./djinn ci` for the CLI and `./djinn build --dashboard` for the optional
-dashboard. The latter needs the NIL Web sources installed above. Both
-use checked-in NIL manifests and the 2026 edition. The outputs are
-`.execute/djinn/code/build/djinn` and `.execute/djinn/code/build/djinn-dash`.
+Run `./djinn ci` for the CLI. To build [Djinn Home](home.md), prepare local
+Lambda and NIL Display inputs and run `./djinn build --home`. The Home
+executable stays in ignored storage on this machine. Keep those inputs
+and that executable out of Git and source packages.
+
+The deprecated web dashboard still builds with `./djinn build --dashboard`
+and the NIL Web sources installed above. All three targets use the 2026
+edition. The CLI and legacy web outputs are `.execute/djinn/code/build/djinn`
+and `.execute/djinn/code/build/djinn-dash`.
 After reviewing the outputs, install only the bundles you intend to update.
 For example, from the starter root, install a tested CLI with the following.
 
@@ -219,7 +224,7 @@ Because anything that walks a tree needs `dir.*`, and `dir.*` has no native
 lowering, **SpannerCG ships as a VM bundle.** A natively built graph tool could
 not census anything. That is measured, not preferred.
 
-## Then: the CI dashboard
+## Project management
 
 Djinn is the workhorse from that point on — the one place a project is built,
 checked, scanned, documented and released, across every managed project in the
@@ -230,7 +235,7 @@ estate.
 | Who | Surface | Why |
 | --- | --- | --- |
 | **Agents** | the CLI | CI has no other option, and a surface that cannot be scripted cannot be audited |
-| **The owner** | the GUI | a dashboard across the whole estate, built on NIL's native UI kits |
+| **The owner** | the GUI | [Djinn Home](home.md) across local projects, using Lambda and NIL Display |
 
 They are faces of the same core. A capability that exists in only one of them
 is a defect, not a roadmap item — the GUI must never become the only way to do

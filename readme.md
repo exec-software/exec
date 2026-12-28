@@ -83,6 +83,16 @@ separately versioned archive. See the [Djinn guide](.execute/djinn/readme.md)
 for live development and [private notes and scanning](docs/secrets.md) for
 the experimental notebook workflow. Use synthetic notes during evaluation.
 
+## Manage projects with Djinn Home
+
+Run `./djinn home --workspace /work --report` to see local changes, conflicts
+and the last known state of each branch relative to origin. Use `--json` for
+automation. Include individual checkouts with `--project DIR`.
+
+[Djinn Home](docs/home.md) also has an optional Lambda window for searching
+projects, staging files, checking in and updating. It runs locally on Linux.
+The previous web dashboard is deprecated.
+
 ## Build Djinn from source
 
 In a starter checkout, use a current [NIL Framework](https://github.com/exec-software/exec-nilf)
@@ -97,8 +107,8 @@ the split repositories, runtime installation and SDK discovery.
 
 The root launcher forwards arguments to the shipped `.execute/djinn.an`.
 `./djinn ci` scans the tree and index, checks the project, runs its native
-tests and builds the CLI. Use `./djinn build` for a local build or
-`./djinn build --dashboard` for the dashboard with NIL Web installed.
+tests and builds the CLI. Use `./djinn build` for a local build and
+`./djinn build --home` for the desktop after preparing Lambda and NIL Display.
 Outputs stay in `.execute/djinn/code/build/`. Review and install a tested
 bundle explicitly before committing a tool update.
 

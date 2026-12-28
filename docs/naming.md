@@ -1,8 +1,8 @@
 # The naming scheme
 
 **One scheme, enforced.** `djinn inspect` fails a project whose repository
-name does not conform, and the dashboard reports every non-conforming
-repository in the estate.
+name does not conform. Djinn Home currently reports VCS state. Use
+`djinn inspect` separately to check project conventions.
 
 ```
 exec-<project>[-<area>[-<subsystem>]]

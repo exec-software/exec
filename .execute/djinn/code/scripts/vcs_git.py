@@ -130,6 +130,23 @@ class Git:
         return {"root": str(self.root), "branch": self.branch(), "revision": self.revision(),
                 "forge": (self.root / ".exec/refs/HEAD").is_file()}
 
+    def origin_status(self, branch, revision):
+        """Compare with the last locally available same-name branch, without fetching."""
+        if b"origin" not in self.output("remote").splitlines():
+            return {"origin": False, "ahead": None, "behind": None}
+        unknown = {"origin": True, "ahead": None, "behind": None}
+        if not branch or not revision:
+            return unknown
+        ref = "refs/remotes/origin/" + branch
+        tip = self.command("rev-parse", "--verify", "--quiet", ref + "^{commit}", ok=(0, 1))
+        if tip.returncode:
+            return unknown
+        other = tip.stdout.strip()
+        require(OID.fullmatch(other), "invalid tracking revision")
+        ahead, behind = self.output("rev-list", "--left-right", "--count",
+                                    revision + "..." + other.decode("ascii"), "--").split()
+        return {"origin": True, "ahead": int(ahead), "behind": int(behind)}
+
     def status(self):
         rows = iter(records(self.output("status", "--porcelain=v1", "--untracked-files=all", "-z")))
         changes = []
