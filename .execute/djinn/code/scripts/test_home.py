@@ -36,7 +36,12 @@ class HomeTests(unittest.TestCase):
         return result.stdout
 
     def test_default_workspace_and_explicit_override_are_read_only(self):
-        self.assertIn("Local workspace report", self.invoke("--report"))
+        report = self.invoke("--report")
+        self.assertIn("Local workspace report", report)
+        self.assertIn("1 total", report)
+        self.assertIn("AHEAD  BEHIND", report)
+        self.assertIn("—       —  main / —", report)
+        self.assertIn(str(self.repo), report)
         rows = json.loads(self.invoke("--json"))
         self.assertEqual(rows["schema"], "djinn.home.v1")
         self.assertEqual(rows["summary"]["unstaged"], 1)

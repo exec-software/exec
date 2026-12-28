@@ -43,15 +43,22 @@ def tracking(row):
 def describe(snapshot):
     tally = snapshot["summary"]
     print("Djinn Home     Local workspace report")
-    print("{total} projects    {clean} clean    {changed} changed    {conflict} conflicted    "
-          "{pending} pending    {detached} detached    {unavailable} unavailable".format(**tally))
-    print("{staged} staged    {unstaged} unstaged    {conflicts} unresolved paths".format(**tally))
-    print("Last known origin    {ahead} projects ahead    {behind} behind".format(**tally))
-    print("Needs attention    {attention} projects".format(**tally))
+    print("Projects       {total} total    {clean} clean    {changed} changed    "
+          "{attention} needing attention".format(**tally))
+    print("State          {conflict} conflicted    {pending} pending    {detached} detached    "
+          "{unavailable} unavailable".format(**tally))
+    print("Changes        {staged} staged    {unstaged} unstaged    {conflicts} unresolved".format(**tally))
+    print("Known origin   {ahead} ahead    {behind} behind    (local refs)".format(**tally))
+    print()
+    print("STATE        STAGED  UNSTAGED  CONFLICTS  AHEAD  BEHIND  BRANCH / REVISION    PROJECT")
     for row in snapshot["projects"]:
-        print(line(row["state"], row["branch"] or "—", row["revision"][:10] or "—",
-                   f'{row["staged"]} staged', f'{row["unstaged"]} unstaged',
-                   f'{row["conflicts"]} conflicts', tracking(row), row["root"] or row["name"]))
+        # Unknown tracking counts stay distinct from verified zeroes.
+        ahead = "—" if row["ahead"] is None else str(row["ahead"])
+        behind = "—" if row["behind"] is None else str(row["behind"])
+        branch = printable(row["branch"]) or "—"
+        revision = row["revision"][:10] or "—"
+        print(f'{row["state"]:<12} {row["staged"]:>6}  {row["unstaged"]:>8}  {row["conflicts"]:>9}  '
+              f'{ahead:>5}  {behind:>6}  {branch} / {revision}    {printable(row["root"] or row["name"])}')
 
 
 class Workspace:
