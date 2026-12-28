@@ -105,7 +105,10 @@ Beyond the scaffold: **ADR 0002 is decided and the Goblin front end is built
 and passing** — lexer, parser, tagged AST and canonical rendering, in
 `exec-nilf/goblin`, 86 checks, verified by running the tool on real
 files rather than by reading it. There is no evaluator, so nothing executes
-yet. The dashboard follows the Goblin evaluator.
+yet. Djinn Home runs independently of Goblin. Use `./djinn home --report`
+or `--json` for the local report. Only the optional window requires Lambda
+and NIL Display. Keep private SDK inputs and the Home build local.
+See `docs/home.md` for preparation and controls.
 
 See `docs/roadmap.md` for the honest state of every piece, and never record a
 stage as done in this file without having run the artifact — see the standing

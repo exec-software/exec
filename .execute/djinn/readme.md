@@ -36,7 +36,9 @@ for suite in .execute/djinn/code/scripts/test_*.py; do
 done
 ```
 
-For the dashboard run `./djinn build --dashboard` after installing NIL Web.
+Run `./djinn home --report` for local project status. Prepare the optional
+[Lambda desktop](../../docs/home.md) and run `./djinn build --home`.
+The deprecated web dashboard still builds with `./djinn build --dashboard` and NIL Web.
 See [building the starter tools](../../docs/bootstrap.md#build-the-starter-tools)
 for the output locations and recovery steps.
 

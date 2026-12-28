@@ -396,7 +396,7 @@ end paragraph
 !!! child process and report what happened.  The output is the child's combined
 !!! stdout and stderr; the exit code is nilbuild's.  A child that cannot be
 !!! started or that overruns the timeout is an error, named plainly.
-public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as text, action as text, args as array of text, locked as boolean, dashboard as boolean returns number begin paragraph
+public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as text, action as text, args as array of text, locked as boolean, manifest-name as text returns number begin paragraph
     when action equals "live" then
         give (live-project with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being project-dir, args being args)
     end when
@@ -404,8 +404,6 @@ public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as
     variable full-args as array of text is []
     append action to full-args
     append "--project" to full-args
-    variable manifest-name is "nil.project.nildata"
-    when dashboard then set manifest-name to "nil.dashboard.project.nildata" end when
     append (combine with part1 being project-dir, part2 being manifest-name) to full-args
     append "--sdk" to full-args
     append sdk-root to full-args
@@ -523,10 +521,17 @@ public build-command-run receives root as text, subject as audit-subject returns
         give 1
     end when
     when option equals "project" then set i to i plus 2 end when
+    variable manifest-name is "nil.project.nildata"
     variable dashboard is no
     when action equals "build" and i is less than (arg_count with nothing) then
         when (arg with index being i) equals "--dashboard" then
             set dashboard to yes
+            set manifest-name to "nil.dashboard.project.nildata"
+            say "djinn: the web dashboard is deprecated. Use djinn home for the Lambda desktop."
+            set i to i plus 1
+        otherwise when (arg with index being i) equals "--home" then
+            set dashboard to yes
+            set manifest-name to "nil.home.project.nildata"
             set i to i plus 1
         end when
     end when
@@ -562,7 +567,7 @@ public build-command-run receives root as text, subject as audit-subject returns
     end when
     value project is (read-build-project with root being root)
     when dashboard and project.name does not equal "execute" then
-        say "djinn build --dashboard: expected the Execute starter checkout"
+        say "djinn build: dashboard targets require the Execute starter checkout"
         give 1
     end when
     when action equals "ci" then
@@ -601,7 +606,16 @@ public build-command-run receives root as text, subject as audit-subject returns
     end when
     when dashboard then
         set manifest-dir to tool-dir
-        when not (nil.std.io::directory_exists with path being (combine with root, ".execute/djinn-runtime/nil-web/src/nilweb")) then
+        when manifest-name equals "nil.home.project.nildata" then
+            value home-sdk is combine with root, ".execute/djinn-void/home-sdk"
+            when not (exists with path being (combine with home-sdk, "lambda/surface/scene.ny")) or
+                 not (exists with path being (combine with home-sdk, "nildisplay/package.matrix")) or
+                 not (exists with path being (combine with home-sdk, "nildisplay/types.matrix")) or
+                 not (exists with path being (combine with home-sdk, "linux-nested.so")) then
+                say "djinn build --home: run djinn home --setup --lambda DIR --display DIR first"
+                give 1
+            end when
+        otherwise when not (nil.std.io::directory_exists with path being (combine with root, ".execute/djinn-runtime/nil-web/src/nilweb")) then
             say "djinn build --dashboard: install NIL Web with sh .execute/djinn/code/scripts/install-runtime.sh"
             give 1
         end when
@@ -622,7 +636,7 @@ public build-command-run receives root as text, subject as audit-subject returns
     repeat for each step in steps
         when action equals "ci" then say ("djinn ci: nil " plus step) end when
         value status is (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being manifest-dir,
-            action being step, args being args, locked being (action equals "ci" or dashboard), dashboard being dashboard)
+            action being step, args being args, locked being (action equals "ci" or dashboard), manifest-name being manifest-name)
         when status does not equal 0 then give status end when
     end repeat
     give 0

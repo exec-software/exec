@@ -203,6 +203,7 @@ class CiTests(unittest.TestCase):
             with self.subTest(action=action):
                 self.assertIn("bundled manifest", self.invoke(action, code=1))
         self.invoke("build", "--dashboard", code=1)
+        self.invoke("build", "--home", code=1)
 
     def test_unknown_extra_and_incomplete_arguments_do_not_launch_tools(self):
         for args in (

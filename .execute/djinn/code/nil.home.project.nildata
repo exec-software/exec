@@ -1,0 +1,17 @@
+nildata 1
+object
+  schema is "nil.project.v1"
+  name is "djinn-home"
+  edition is "2026"
+  entry is "src/home/main.ny"
+  includePaths is an array
+    item is "src"
+    item is "../../djinn-void/home-sdk"
+  end array
+  outputDirectory is "build"
+  analysis is an object
+    disabledRules is an array
+    end array
+    warningsAsErrors is false
+  end object
+end object

@@ -181,6 +181,24 @@ class NilDispatchTests(unittest.TestCase):
             for verb in ("check", "build")
         ])
 
+    def test_home_requires_explicit_local_inputs_and_locks_both_phases(self):
+        sdk = fake_sdk(self.folder / "flat sdk")
+        self.env["NIL_SDK"] = str(sdk)
+        shutil.copyfile(KIT / "djinn.execute.nildata", self.root / "djinn.execute.nildata")
+        target = self.code / "nil.home.project.nildata"
+        shutil.copyfile(SCRIPTS.parent / target.name, target)
+        self.assertIn("home --setup", self.command("build", "--home", expected=1))
+        for path in ("lambda/surface/scene.ny", "nildisplay/package.matrix",
+                     "nildisplay/types.matrix", "linux-nested.so"):
+            source = self.execute / "djinn-void/home-sdk" / path
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.touch()
+        self.command("build", "--home")
+        self.assertEqual(self.calls(), [
+            [verb, "--project", str(target), "--sdk", str(sdk), "--locked"]
+            for verb in ("check", "build")
+        ])
+
     def test_bootstrap_uses_split_package_and_supports_uninstalled_cmake_builds(self):
         script = self.code / "scripts/build.sh"
         script.parent.mkdir()

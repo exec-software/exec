@@ -64,6 +64,7 @@ end paragraph
 
 
 main returns number begin paragraph
+    evaluate write_error with s being ("The web dashboard is deprecated. Use djinn home for the Lambda desktop." plus newline)
     value config-path is when (arg_count with nothing) is greater than 0
         give arg with index being 0
         otherwise give "djinn-http/dashboard.nildata"

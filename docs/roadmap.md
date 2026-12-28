@@ -10,6 +10,7 @@ Last updated 2026-12-28.
 
 | Thing | Evidence |
 | --- | --- |
+| [Djinn Home](home.md) | The Lambda window and CLI share a local report. A disposable workspace exercised search, file staging, local check-in, conflicts and a confirmed fast-forward. See [ADR 0017](adr/0017-djinn-home.md). |
 | [Review each completed unit](agents.md) | The project seed, runtime prompt, VCS guide and both copies of the agent rules describe the commit, push, PR and testing handoff. |
 | [Draft C and GLSL profiles](adr/0016-describe-c-and-compute-shader-sources.md) | The NIL data parser loaded both profiles. The extension lists, layout settings and guide paths matched. Formatter support remains separate. |
 | Matrix formatter | The [Matrix profile](../.execute/djinn-hoard/standards/languages/matrix.md) controls record and return-expression wrapping. Ten formatter tests passed. A second pass changed zero of 26 Djinn sources in a disposable copy, and a synthetic vault entry round-tripped as one line. |
@@ -88,7 +89,9 @@ artifact (a source-line scanner, not a compiler link).
    was declared in `requires`.
 3. **Evaluator** — immutable `let`, pure calls, pipelines, `?` propagation.
    Nothing executes today.
-4. **Djinn dashboard** after the Goblin evaluator. The groundwork is described below.
+4. **Djinn Home** can add project inspection, CI results, build history and
+   publication reviews as separate reports. Preserve the distinction between
+   a local Git change, a Forge snapshot and a remote operation.
 
 ## Owed to other projects
 
@@ -111,8 +114,6 @@ on Djinn in this roadmap.
 - **`nilmarkup` as documentation source.** NIL-0037 is merged as Proposed and
   **has no parser**. Documents stay Markdown and the gate stays open. This is
   recorded in `.execute-adam/seed.md`.
-- **Native dashboard window.** The `nil-webview` provider requires GTK4 and
-  WebKitGTK 6.0 development packages. The browser remains the fallback.
 - **Enigma storage and migration.** The IP notebook uses independent,
   content-addressed encrypted objects. The Enigma database adapter, migration
   of prior vaults, multi-recipient sharing, key rotation and rollback protection
@@ -124,8 +125,9 @@ on Djinn in this roadmap.
   supported platforms before retiring its previous build. Cross-repository
   package ordering and release orchestration remain open.
 
-## Dashboard groundwork, verified
+## Deprecated web dashboard
 
-The local `nil-web` demonstration served a request and passed 1,128 checks.
+The earlier `nil-web` demonstration served a request and passed 1,128 checks.
+It remains available for compatibility. New dashboard work belongs in Djinn Home.
 Use an SDK with `read_rooted_snapshot`, `from_bytes` and the `webview.v1`
 intrinsics. The proposed Enigma shard size is 10 MB. The adapter is pending.
