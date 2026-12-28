@@ -32,13 +32,22 @@ authorized scope, fix it in the support project and document the change
 there and in the consuming project's roadmap. Report any dependency that
 requires separate access or review.
 
-## 3. Commit often, push often, always review
+## 3. Commit, push and open a PR for every completed unit
 
-- Commit coherent changes. Push to the approved branch and open a pull
-  request early when publication and review have been authorized.
-- Resolve conflicts as part of integration and rerun the affected checks.
-- A reviewer should never meet a surprise: if the branch changed shape, say so
-  in the pull request before they find it.
+Each independently testable change gets a review handoff as soon as it is
+ready. Do not wait for the end of the day or bundle unrelated work.
+
+1. Run the relevant checks. Review the staged diff and scan for secrets.
+2. Commit the completed unit and push its working branch.
+3. Open a pull request against the intended integration branch. If a PR
+   already covers this unit, push follow-up commits there and update its
+   description. Resolve conflicts and rerun the affected checks.
+4. Share the PR link, the steps to test the change, the expected result and
+   any checks that failed or could not run. Use feedback to guide the next unit.
+
+Respect explicit local-only instructions and repository permissions. If a step
+is blocked, report what is still pending. Leave the PR open for review unless
+you have explicit authority to merge.
 
 Use [Djinn VCS](vcs.md) for repository operations. Check `djinn vcs status`
 and `djinn vcs conflicts` before integrating changes. A Forge snapshot

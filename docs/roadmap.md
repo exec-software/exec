@@ -10,6 +10,7 @@ Last updated 2026-12-28.
 
 | Thing | Evidence |
 | --- | --- |
+| [Review each completed unit](agents.md) | The project seed, runtime prompt, VCS guide and both copies of the agent rules describe the commit, push, PR and testing handoff. |
 | [Draft C and GLSL profiles](adr/0016-describe-c-and-compute-shader-sources.md) | The NIL data parser loaded both profiles. The extension lists, layout settings and guide paths matched. Formatter support remains separate. |
 | Matrix formatter | The [Matrix profile](../.execute/djinn-hoard/standards/languages/matrix.md) controls record and return-expression wrapping. Ten formatter tests passed. A second pass changed zero of 26 Djinn sources in a disposable copy, and a synthetic vault entry round-tripped as one line. |
 | [Shared CI command](adr/0009-djinn-ci.md) | `djinn ci` ran the starter’s native version tests and VM build, a mixed Hivemind/Ny/Matrix application and public Forge 0.2.0 offline. Forge passed 45 ordinary tests with one release-only test ignored. Disposable tests covered both lock formats, staged-only secrets, failure propagation and nondefault Cargo members. |

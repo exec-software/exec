@@ -82,9 +82,11 @@ numerals. Follow `.execute/djinn-hoard/standards/profiles/copyright.nildata`.
 
 ## Working agreements
 
-Follow `docs/agents.md` for scope, review and publication. Document changes
-to shared tooling in both the support project and its consumer. Keep
-commits focused and resolve integration issues before review.
+After each completed unit of work, commit it, push its working branch and
+open a pull request. Update the existing PR for follow-up work on that unit.
+Share the link and testing instructions. Follow `docs/agents.md` for checks,
+scope and review. Document shared tooling changes in the support project
+and its consumer.
 
 ## Version control with Djinn
 

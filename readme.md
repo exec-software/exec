@@ -46,6 +46,11 @@ tracked files and run it again. Use `sh setup.sh --debug` for more detail.
 
 ## Work with Djinn
 
+After each completed unit of work, commit the tested change, push its
+working branch and open a pull request. Share the review link and tell the
+reviewer what to test. Follow the [contributor workflow](docs/agents.md)
+for updates to an existing PR.
+
 Run Djinn from the project root. Start with `./djinn help` to list
 the commands available in your checkout.
 

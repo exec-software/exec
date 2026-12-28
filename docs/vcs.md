@@ -25,6 +25,13 @@ also need PyYAML available to `python3 -I` and `libzstd.so.1`. Use a trusted
 PATH, Git configuration, credential helper and repository. Git hooks and Git
 filters can run locally. Keep the providers beside the reviewed Djinn bundle.
 
+## Hand off each completed unit
+
+Commit each tested unit, push the working branch and open a pull request
+against the intended integration branch. Update the existing PR for follow-up
+commits on the same unit. Share the link and tell the reviewer how to test it.
+The [agent rules](agents.md) cover the handoff and merge authority.
+
 ## Record a change
 
 ```sh
