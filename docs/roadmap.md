@@ -10,7 +10,7 @@ Last updated 2026-12-28.
 
 | Thing | Evidence |
 | --- | --- |
-| [Djinn Home](home.md) | The Lambda window and CLI share a local report. A disposable workspace exercised search, file staging, local check-in, conflicts and a confirmed fast-forward. See [ADR 0017](adr/0017-djinn-home.md). |
+| [Djinn Home](home.md) | The [Lambda window](adr/0017-djinn-home.md) and CLI share project state and [local run history](adr/0018-djinn-home-checks.md). Disposable projects exercised staged check-in, fast-forward, check, build, CI, index scans, version mismatches and tag comparisons. |
 | [Review each completed unit](agents.md) | The project seed, runtime prompt, VCS guide and both copies of the agent rules describe the commit, push, PR and testing handoff. |
 | [Draft C and GLSL profiles](adr/0016-describe-c-and-compute-shader-sources.md) | The NIL data parser loaded both profiles. The extension lists, layout settings and guide paths matched. Formatter support remains separate. |
 | Matrix formatter | The [Matrix profile](../.execute/djinn-hoard/standards/languages/matrix.md) controls record and return-expression wrapping. Ten formatter tests passed. A second pass changed zero of 26 Djinn sources in a disposable copy, and a synthetic vault entry round-tripped as one line. |
@@ -89,9 +89,10 @@ artifact (a source-line scanner, not a compiler link).
    was declared in `requires`.
 3. **Evaluator** — immutable `let`, pure calls, pipelines, `?` propagation.
    Nothing executes today.
-4. **Djinn Home** can add project inspection, CI results, build history and
-   publication reviews as separate reports. Preserve the distinction between
-   a local Git change, a Forge snapshot and a remote operation.
+4. **Djinn Home** can add publication reviews and opt-in hosted CI status.
+   Keep local runs, remote results, Forge snapshots and release qualification
+   distinct. Shared CMake units need a parent build identity before Home can
+   attribute results to them.
 
 ## Owed to other projects
 

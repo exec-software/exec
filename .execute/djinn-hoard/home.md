@@ -36,6 +36,93 @@ incomplete scans, divergence and unsupported staged indexes. The report
 exits 1 on incomplete results, 2 on unresolved paths and 0 otherwise.
 An incomplete scan takes precedence. Review paths before sharing reports.
 
+## Review checks and releases
+
+Press **Tab** to switch between Projects and Checks. Home keeps your
+search and selected project when possible. To start in Checks, add
+`--checks` to the window or either report command.
+
+```sh
+./djinn home --workspace /work --checks
+./djinn home --workspace /work --checks --report
+./djinn home --project /work/atlas --checks --json
+```
+
+The Checks view reads local results, version declarations and local Git
+tags. Opening it does not start a recipe or contact a hosted CI service.
+Use **2** to see projects with a current failure or incomplete run.
+**3** includes those, problems with declarations or checkout state, and
+working copies with unsuccessful runs (marked **!**). Left and Right
+page through five results at a time. Times in the history are UTC.
+
+**Only clean runs at the current commit count toward run totals.**
+Home compares the Git revision and change list before and after a run,
+then checks the current checkout again when displaying it. For each
+action, the latest result takes precedence. A dash means no history.
+`stale` refers to another commit, `edits` to a working copy and `prior`
+to a run whose revision or build context cannot be verified. A failed
+run does not turn into a pass when you edit the project. The history
+still shows the original outcome. These observations cannot verify
+ignored files, external inputs or changes made and reversed during a run.
+
+The `djinn.home.checks.v1` JSON report adds `summary.checks` and one
+`checks` object per project with release identity, available actions,
+latest states, attention flags and history. The summary distinguishes
+current findings from `workingFindings`. The report exit code still
+describes checkout coverage and conflicts. For an action's exit code,
+run it directly.
+
+A matched version agrees with the declarations required by the project's
+[version scheme](versioning.md). A tag at HEAD means the exact local
+version tag resolves to the displayed commit. Missing, mismatched and
+unknown declarations are distinct. This view does not resolve Cargo
+metadata, qualify releases, bump a version, fetch or create tags.
+
+## Run one action
+
+Select a project and choose **Check (K)**, **Build (B)**, **CI (I)** or
+**Scan index (A)**. Read the checkout path and confirm with Enter, or
+cancel with Escape. The first three may run project code and write files.
+Only use trusted checkouts. The equivalent explicit CLI actions take one
+Git root and run immediately.
+
+```sh
+./djinn home --project /work/atlas --run check
+./djinn home --project /work/atlas --run build
+./djinn home --project /work/atlas --run ci
+./djinn home --project /work/atlas --run audit
+```
+
+Home uses the selected project's Djinn driver. Standalone projects need
+an explicit build recipe or Cargo workspace to enable Build. They use
+individual commands in place of CI. Run shared CMake checks from the
+parent project. A child commit alone cannot identify the parent build.
+Resolve conflicts, pending operations or a detached HEAD before running
+actions here. A changed selection can require a refresh.
+
+Scan index calls `djinn audit --staged` on the entire Git index, including
+unchanged tracked files. Unstaged text and untracked files are outside
+that scan. A read error makes the scan incomplete even with zero
+credential findings. Review diagnostics with `djinn audit --staged` from
+the checkout. A previous result never bypasses the check-in gate.
+
+### Local history
+
+The starter's `./djinn` launcher also records ordinary `check`, `build` and
+`ci` commands for identifiable Git projects, with no options or with
+`--project DIR`. Other forms, including `build --home`, bypass recording.
+Direct bundle invocations can still produce older managed CI receipts.
+Home displays those as unverified when no matching launcher record exists.
+
+Home retains up to 20 summaries per checkout under
+`$XDG_STATE_HOME/djinn/home` or `~/.local/state/djinn/home`. The directory
+and files are owner-only. The filename derives from the checkout path.
+Each summary contains the action, outcome, Git revision, clean flag,
+completion time, duration, exit code and optional finding count. It omits
+paths, command arguments, matching text and output. If storage is
+unavailable the action still runs once. Use the regular Djinn commands
+to see live diagnostics. Other tools can write their own build logs.
+
 ## Open the Lambda window
 
 The optional Linux desktop requires access to Lambda and NIL Display.
@@ -51,14 +138,15 @@ and an [installed NIL SDK](bootstrap.md#nil-framework-checkouts) supporting
 
 Setup copies Lambda's scene module, the two NIL Display interface files and
 `build/linux-nested.so` into ignored `.execute/djinn-void/home-sdk/`.
-It downloads nothing. Rebuild after refreshing the inputs. Keep the
+It downloads nothing. Rebuild after updating Home or refreshing the inputs. Keep the
 generated `.execute/djinn/code/build/djinn-home` and the SDK local.
 The CLI and reports work without either. The window starts no HTTP service.
 
 | Action | Keys | Effect |
 | --- | --- | --- |
+| Switch views | Tab | Move between Projects and Checks. |
 | Select project or file | Up / Down, Left / Right | Move across pages. Click a row to select it. |
-| Filter or search | 1 / 2 / 3, slash | Show all, changed or attention projects. Search paths with Enter. Escape outside a prompt clears the search. |
+| Filter or search | 1 / 2 / 3, slash | Show all, changed (failed in Checks) or attention projects. Search paths with Enter. Escape outside a prompt clears the search. |
 | Refresh or switch theme | R, T | Reread local status or toggle the Lambda palette. |
 | Stage or unstage | S | Act on the selected change only. Staging audits the proposed index. |
 | Check in | C | Enter a subject and confirm a local Git commit of the entire staged index. |

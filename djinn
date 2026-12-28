@@ -8,4 +8,18 @@ if [ ! -f "$tool" ] || [ ! -x "$tool" ] || [ -L "$tool" ]; then
     printf '%s\n' 'Djinn is missing or unusable. Restore the tracked bundle or run sh .execute/djinn/code/scripts/build.sh from the kit root.' >&2
     exit 1
 fi
+
+# Home history is optional. Older and minimal kits still run the bundle directly.
+case ${1-} in
+    ci|check|build)
+        scripts="$kit/.execute/djinn/code/scripts"
+        helper="$scripts/home_launch.py"
+        if { [ "$#" -eq 1 ] || { [ "$#" -eq 3 ] && [ "$2" = --project ]; }; } &&
+           [ -s "$helper" ] && [ -f "$helper" ] && [ -r "$helper" ] && [ ! -L "$helper" ] &&
+           [ "$(CDPATH= cd -P -- "$scripts" && pwd)" = "$scripts" ] &&
+           command -v python3 >/dev/null 2>&1; then
+            exec python3 -I -S -B "$helper" "$tool" "$@"
+        fi
+        ;;
+esac
 exec "$tool" "$@"

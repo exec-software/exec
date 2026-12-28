@@ -106,7 +106,9 @@ and passing** — lexer, parser, tagged AST and canonical rendering, in
 `exec-nilf/goblin`, 86 checks, verified by running the tool on real
 files rather than by reading it. There is no evaluator, so nothing executes
 yet. Djinn Home runs independently of Goblin. Use `./djinn home --report`
-or `--json` for the local report. Only the optional window requires Lambda
+or `--json` for the local report. Add `--checks` for local run summaries,
+versions and tags. Home reports never qualify releases. Run an action only
+on one explicit, trusted project. Only the optional window requires Lambda
 and NIL Display. Keep private SDK inputs and the Home build local.
 See `docs/home.md` for preparation and controls.
 

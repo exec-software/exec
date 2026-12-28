@@ -130,6 +130,16 @@ class Git:
         return {"root": str(self.root), "branch": self.branch(), "revision": self.revision(),
                 "forge": (self.root / ".exec/refs/HEAD").is_file()}
 
+    def release_tag(self, version, revision):
+        """Compare the exact local tag, peeling annotated tags down to a commit."""
+        if self.revision() != revision:
+            return None
+        ref = "refs/tags/" + version
+        if self.command("show-ref", "--verify", "--quiet", ref, ok=(0, 1)).returncode:
+            return False
+        tip = self.command("rev-parse", "--verify", "--quiet", ref + "^{commit}", ok=(0, 1))
+        return tip.returncode == 0 and tip.stdout.strip() == revision.encode("ascii")
+
     def origin_status(self, branch, revision):
         """Compare with the last locally available same-name branch, without fetching."""
         if b"origin" not in self.output("remote").splitlines():

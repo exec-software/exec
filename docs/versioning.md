@@ -57,8 +57,10 @@ from Cargo's default selection.
 Managed NIL and Rust CI record the checked name, version and exit code in the
 local runtime audit directory. A failure before validation records an
 unverified project and omits the version. `djinn version` prints the tool
-version. Automatic artifact stamping, checks against earlier releases and
-estate-wide reports remain future work.
+version. Use `./djinn home --workspace /work --checks --report` to
+compare local declarations and see which exact version tags point at HEAD.
+[Home](home.md) leaves Cargo metadata checks to CI. Automatic artifact
+stamping and comparisons with earlier releases remain future work.
 
 ## Relationship to Git
 
