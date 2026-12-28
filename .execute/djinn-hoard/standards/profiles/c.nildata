@@ -1,0 +1,31 @@
+nildata 1
+object
+  schema is "djinn.profile.language.v1"
+  language is "c"
+  status is "draft"
+  draftReason is "Based on the C11 host adapter in Vesper Radeon."
+  document is "languages/c.md"
+  base is "K&R, modified"
+  extensions is an array
+    item is ".c"
+    item is ".h"
+  end array
+  formatting is an object
+    style is "snake-style"
+    indent is "four-spaces"
+    tabs is "forbidden"
+    openingBrace is "same-line"
+    alignContinuationArguments is true
+  end object
+  naming is an object
+    case is "snake"
+    contextInName is true
+    contextRule is "Qualify exports from project to subsystem to operation."
+  end object
+  interface is an object
+    sharedIntegers is "fixed-width"
+    nativeLengths is "size_t"
+    documentCountUnits is true
+  end object
+  copyright is "every source file"
+end object

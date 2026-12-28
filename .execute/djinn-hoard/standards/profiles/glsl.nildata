@@ -1,0 +1,34 @@
+nildata 1
+object
+  schema is "djinn.profile.language.v1"
+  language is "glsl"
+  status is "draft"
+  draftReason is "Based on the OpenGL compute shaders in Vesper Radeon."
+  document is "languages/glsl.md"
+  base is "GLSL 4.50 core, modified K&R"
+  extensions is an array
+    item is ".comp"
+    item is ".glsl"
+  end array
+  formatting is an object
+    style is "snake-style"
+    indent is "four-spaces"
+    tabs is "forbidden"
+    openingBrace is "same-line"
+  end object
+  naming is an object
+    case is "snake"
+    contextInName is true
+    contextRule is "Qualify helpers by operation and preserve GLSL built-ins."
+  end object
+  compute is an object
+    versionFirst is true
+    declareRequiredExtensions is true
+    explicitWorkgroupSize is true
+    explicitStorageBindings is true
+    sharedStorageLayout is "std430"
+    documentOutputOwnership is true
+  end object
+  copyright is "every source file"
+  copyrightPlacement is "after-directives"
+end object

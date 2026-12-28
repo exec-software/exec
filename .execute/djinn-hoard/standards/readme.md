@@ -60,7 +60,8 @@ same shape of document covers the rest:
 
 | Language | Base | Document | Profile |
 | --- | --- | --- | --- |
-| C | K&R, modified | `languages/c.md` | `profiles/c.nildata` |
+| C | K&R, modified | [Draft guide](languages/c.md) | [Draft profile](profiles/c.nildata) |
+| OpenGL Shading Language | GLSL 4.50 core, modified K&R | [Draft guide](languages/glsl.md) | [Draft profile](profiles/glsl.nildata) |
 | C++ | K&R, modified | `languages/cpp.md` | `profiles/cpp.nildata` |
 | Rust | `rustfmt` default, modified | `languages/rust.md` | `profiles/rust.nildata` |
 | C# | Microsoft, modified | `languages/csharp.md` | `profiles/csharp.nildata` |
