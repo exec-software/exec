@@ -47,18 +47,27 @@ has-driver receives path as text returns boolean begin paragraph
 end paragraph
 
 public cmake-selected receives command as text returns boolean begin paragraph
-    when command equals "ci" or command equals "package" or command equals "prepare" then give yes end when
+    when command equals "package" or command equals "prepare" then give yes end when
+    variable folder is get-current-directory with nothing
+    variable selected as boolean is no
+    variable index as number is 1
     when command does not equal "run" and command does not equal "clean" and
          (arg_count with nothing) is greater than 1 then
-        when (arg with index being 1) equals "--project" then give yes end when
         when command equals "build" and (arg_count with nothing) is greater than 2 then
             value verb is arg with index being 1
             when verb equals "check" or verb equals "build" or verb equals "test" then
-                when (arg with index being 2) equals "--project" then give yes end when
+                set index to 2
             end when
         end when
+        when (arg with index being index) equals "--project" then
+            set index to index plus 1
+            when index is at least (arg_count with nothing) then give no end when
+            value target is arg with index being index
+            when target equals "" then give no end when
+            set folder to nil.std.io::normalize with path being (nil.std.io::absolute with path being target)
+            set selected to yes
+        end when
     end when
-    variable folder is get-current-directory with nothing
     repeat while folder does not equal ""
         variable has-canon as boolean is no
         value listing is directory-names with path being folder
@@ -74,7 +83,7 @@ public cmake-selected receives command as text returns boolean begin paragraph
                 when (has-driver with (combine with folder, name)) then give yes end when
             end when
         end repeat
-        when has-canon or (directory-exists with path being (exec-path with root being folder)) then
+        when selected or has-canon or (nil.std.io::directory_exists with path being (exec-path with root being folder)) then
             give (exists with path being (combine with folder, "CMakeLists.txt"))
         end when
         value above is parent with path being folder

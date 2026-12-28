@@ -1,0 +1,15 @@
+nildata 1
+object
+  schema is "djinn.profile.language.v1"
+  language is "hivemind"
+  status is "draft"
+  draftReason is "Derived from the NIL binary decoder and exercised by a sample application."
+  document is "languages/hivemind.md"
+  extensions is an array
+    item is ".hvb"
+  end array
+  encoding is "binary"
+  wireTable is "exec-nilf/nilcompiler/src/hive_opcodes.def"
+  offsets is "zero-based half-open byte ranges"
+  copyright is "program string"
+end object

@@ -10,43 +10,51 @@ Matrix is the prose surface of the NIL Framework: declarations read as sentences
 Its formatting is **blocky by design** — the code is meant to look like a
 typeset block, and columns align.
 
-## 1. Formatting: blocky, aligned columns
+## 1. Wrapping and column alignment
 
-Matrix does NOT use K&R.  It uses the house **blocky** style:
+Keep complete statements on one line through column 100. Run
+`djinn format <file.matrix>` to apply the project's
+[Matrix profile](../profiles/matrix.nildata). The `wrapColumn` setting
+controls the threshold.
 
-- **Long parameter lists wrap, and the wrapped parameters stay aligned.**  When
-  a paragraph's parameters do not fit on one line, each parameter takes its own
-  line, indented one level, and the `being` clauses line up in a column:
+**Record initializers.** When a constructor runs long, break after `with`.
+Give each field its own row, with commas between rows. Line up the field
+names on the left and put `being` one space beyond the longest name.
+The continuation adds four spaces to the existing statement indentation.
 
-  ```matrix
-  public store-entry receives vault-dir as text,
-                             name as text,
-                             payload-hex as text,
-                             vault-key-hex as text
-  returns vault-entry-record begin paragraph
-      ...
-  end paragraph
-  ```
+```matrix
+    variable result as vault-entry-record is build vault-entry-record with
+        name            being (parts at 0),
+        digest          being (parts at 1),
+        wrapped-key     being (parts at 2),
+        nonce           being (parts at 3),
+        ciphertext-path being (parts at 4)
+```
 
-- **Columns align.**  Record fields, choice variants, table-shaped code, and
-  consecutive similar statements line up so a column of values reads down the
-  page:
+**Return expressions.** In a long `give` chain, align the operands under
+the first one. Line up the outer `plus` operators at the ends of the rows.
+Keep quoted separators and parenthesized expressions together. The output
+of this example is still one line.
 
-  ```matrix
-  point begin record
-      field x as override long
-      field y as override long
-  end record
-  ```
+```matrix
+    give (entry.name plus "|")        plus
+         (entry.digest plus "|")      plus
+         (entry.wrapped-key plus "|") plus
+         (entry.nonce plus "|")       plus
+         entry.ciphertext-path
+```
 
-- Two-space indentation; no tabs.  `begin ... end ...` blocks are indented as
-  one unit.
-- Comments are `!!!` to end of line, and a run of them forms a comment block
-  that lines up at the code's indentation.
+The profile enables these rules with `wrapRecordInitializers` and
+`wrapGivePlus`. Use `recordContinuationSpaces` to set the extra indentation
+from 1 to 16 spaces. Djinn leaves existing multiline expressions, inline
+comments and ambiguous nested calls alone. A single long value may exceed
+the wrap column.
 
-Blocky is the whole point: Matrix is met to look blocky, so the formatter's job
-is to make the block hold together — aligned columns, wrapped parameters kept
-in step, nothing left ragged.
+**Declarations and blocks.** Align wrapped parameters under the first
+parameter after `receives`. Align record fields, choice variants and
+consecutive similar statements so each column reads down the page.
+Use two spaces per block level and no tabs. Align `!!!` comments with
+the code they describe.
 
 ## 2. Names: context in the name
 

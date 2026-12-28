@@ -2,20 +2,9 @@
 
 !!! djinn.build — the project build and management surface.
 !!!
-!!! The CI dashboard's workhorse begins here: djinn builds, checks, tests, runs
-!!! and cleans a managed project, driving the NIL toolchain (nilbuild,
-!!! nilcompiler) directly through process execution — no shell wrapper, no hand
-!!! -off to a script that acquires a second implementation of everything.  Setup
-!!! hands off to Djinn, and from here Djinn owns the project.
-!!!
-!!! The toolchain is driven through nil.std.system.process: the compiler and the
-!!! project driver are run as bounded child processes (no shell, capped output,
-!!! a timeout so a hung build cannot hang the pipeline), and their exit code and
-!!! output are reported.  A build that fails is reported, not hidden — the
-!!! failure rule the hoard insists on: name the missing step and exit non-zero,
-!!! never print "ready" and then point at a tool that does not exist.
-!!!
-!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! The project canon selects Cargo for Rust. NIL applications use nilbuild.
+!!! Both paths share a mandatory audit and propagate the driver's exit code.
+!!! CI checks identity and versions before any compiler or build script runs.
 
 book djinn.build
 
@@ -27,6 +16,11 @@ read everything from nil.std.core
 read everything from nil.std.collections
 read everything from nil.std.io
 read everything from djinn.paths
+read djinn.audit
+read djinn.inspect
+read djinn.log
+read djinn.version
+read nil.std.nildata
 
 !!! The default build timeout: ten minutes.  A build that has not finished in ten
 !!! minutes has hung or is pathological; the pipeline should not wait forever.
@@ -43,7 +37,7 @@ constant BUILD_TIMEOUT_MS as number is 600000
 !!! Do not confuse a framework source directory named nilbuild with the driver.
 !!! Match executable and standard-library locations within the same layout.
 sdk-file receives path as text returns boolean begin paragraph
-    give (exists with path being path) and not (directory-exists with path being path)
+    give (exists with path being path) and not (nil.std.io::directory_exists with path being path)
 end paragraph
 
 public nilbuild-in receives sdk-root as text returns text begin paragraph
@@ -66,22 +60,55 @@ public sdk-is-complete receives sdk-root as text returns boolean begin paragraph
     give (nilbuild-in with sdk-root being sdk-root) does not equal ""
 end paragraph
 
+!!! The framework's CMake install is a flat SDK. Select only the package
+!!! for this checkout's VERSION, even when older releases share the cache.
+framework-package receives checkout as text returns text begin paragraph
+    value version-path is combine with checkout, "VERSION"
+    value reading is nil.std.io::read_regular_bytes with version-path, 256
+    when reading.is-error with nothing then give "" end when
+    value release-number is trim with s being (nil.std.text::from_bytes with (reading.unwrap with nothing))
+    value pattern is nil.std.text::compile_pattern with "[0-9]+[.][0-9]+[.][0-9]+"
+    when pattern.is-error with nothing then give "" end when
+    value matched is nil.std.text::full_match with (pattern.unwrap with nothing), release-number
+    when matched.is-error with nothing then give "" end when
+    when (matched.unwrap with nothing).is-none with nothing then give "" end when
+    value packages is combine with checkout, ".execute/djinn-void/packages"
+    repeat for each prefix in ["nilf-v", "nil-framework-v"]
+        value candidate is combine with packages, (prefix plus release-number)
+        when sdk-is-complete with sdk-root being candidate then give candidate end when
+    end repeat
+    give ""
+end paragraph
+
+framework-sdk receives checkout as text returns text begin paragraph
+    value packaged is framework-package with checkout being checkout
+    when packaged does not equal "" then give packaged end when
+    when sdk-is-complete with sdk-root being checkout then give checkout end when
+    value installed is combine with checkout, "sdk"
+    when sdk-is-complete with sdk-root being installed then give installed end when
+    give ""
+end paragraph
+
 public find-sdk-root receives root as text returns text begin paragraph
     value sdk-setting is get-environment-variable with name being "NIL_SDK"
     when sdk-setting.is-some with nothing then
         value selected is sdk-setting.unwrap with nothing
         when selected does not equal "" then
             when sdk-is-complete with sdk-root being selected then give selected end when
-            give ""
+            give (framework-sdk with checkout being selected)
         end when
     end when
     value runtime is area-path with root being root, area being "djinn-runtime"
     variable locations as array of text is []
     append (combine with part1 being runtime, part2 being "nil-sdk/bin") to locations
     append (combine with part1 being runtime, part2 being "nil-sdk") to locations
-    append (combine with part1 being (parent with path being root), part2 being "exec-nil-framework") to locations
     repeat for each location in locations
         when sdk-is-complete with sdk-root being location then give location end when
+    end repeat
+    repeat for each sibling in ["exec-nilf", "exec-nil-framework"]
+        value checkout is combine with (parent with path being root), sibling
+        value found is framework-sdk with checkout being checkout
+        when found does not equal "" then give found end when
     end repeat
     give ""
 end paragraph
@@ -100,34 +127,290 @@ public find-manifest-dir receives root as text returns text begin paragraph
     append (combine with part1 being root, part2 being ".execute/djinn/code") to candidates
     repeat for each candidate in candidates
         variable manifest as text is combine with part1 being candidate, part2 being "nil.project.nildata"
-        when (exists with path being manifest) and not (directory-exists with path being manifest) then
+        when (exists with path being manifest) and not (nil.std.io::directory_exists with path being manifest) then
             give candidate
         end when
     end repeat
     give ""
 end paragraph
 
+!!! Do not mistake the bundled tool's own NIL manifest for the application.
+!!! A Cargo package needs explicit opt-in via the project canon. Existing NIL
+!!! applications without a canon retain their normal discovery path.
+canon-text receives obj as nil.std.nildata.Value, key as text returns text begin paragraph
+    value field-result is nil.std.nildata::object_get with `value` being obj, key being key
+    when field-result.is-error with nothing then give "" end when
+    value held is field-result.unwrap with nothing
+    when held.is-none with nothing then give "" end when
+    value result is nil.std.nildata::text_value with `value` being held.unwrap with nothing
+    when result.is-error with nothing then give "" end when
+    give result.unwrap with nothing
+end paragraph
+
+build-project begin record
+    field driver as text
+    field name as text
+    field version as text
+end record
+
+read-build-project receives root as text returns build-project begin paragraph
+    variable invalid is build build-project with driver being "", name being "", version being ""
+    variable project is build build-project with driver being "nil", name being "", version being ""
+    variable listing is directory-names with path being root
+    when listing.is-error with nothing then give invalid end when
+    variable names is listing.unwrap with nothing
+    variable canon as text is ""
+    variable position as number is 0
+    repeat while position is less than (vec-length with names)
+        value entry is vec-get with names, position
+        when entry.is-none with nothing then give invalid end when
+        value name is entry.unwrap with nothing
+        set position to position plus 1
+        when name equals "Cargo.toml" or name equals "Cargo.lock" then
+            set project.driver to ""
+        end when
+        when (nil.std.text::starts_with with s being name, prefix being "djinn.") and (nil.std.text::ends_with with s being name, suffix being ".nildata") then
+            when canon does not equal "" then give invalid end when
+            set canon to name
+        end when
+    end repeat
+    when canon equals "" then give project end when
+    variable path is combine with part1 being root, part2 being canon
+    variable reading is nil.std.io::read_regular_bytes with path being path, maximum_bytes being 1048576
+    when reading.is-error with nothing then give invalid end when
+    variable parsed is nil.std.nildata::loads with source being (nil.std.text::from_bytes with data being reading.unwrap with nothing)
+    when parsed.is-error with nothing then give invalid end when
+    value obj is parsed.unwrap with nothing
+    value project-name is (canon-text with obj being obj, key being "name")
+    when project-name does not equal "" and canon equals ("djinn." plus project-name plus ".nildata") and (canon-text with obj being obj, key being "schema") equals "djinn.project.v1" then
+        set project.name to project-name
+        set project.version to (canon-text with obj being obj, key being "version")
+    end when
+    value tags-result is nil.std.nildata::object_get with `value` being obj, key being "tags"
+    when tags-result.is-error with nothing then give invalid end when
+    value tags-option is tags-result.unwrap with nothing
+    when tags-option.is-none with nothing then give project end when
+    value tags is tags-option.unwrap with nothing
+    value count is nil.std.nildata::size with `value` being tags
+    when count.is-error with nothing then give invalid end when
+    variable index as number is 0
+    variable rust as boolean is no
+    repeat while index is less than (count.unwrap with nothing)
+        value item is nil.std.nildata::array_get with `value` being tags, index being index
+        when item.is-error with nothing then give invalid end when
+        value held is item.unwrap with nothing
+        when held.is-none with nothing then give invalid end when
+        value tag is nil.std.nildata::text_value with `value` being held.unwrap with nothing
+        when tag.is-error with nothing then give invalid end when
+        when (tag.unwrap with nothing) equals "rust" then set rust to yes end when
+        set index to index plus 1
+    end repeat
+    when rust then
+        when project.name equals "" then give invalid end when
+        set project.driver to "rust"
+    end when
+    give project
+end paragraph
+
+!!! Load the provider beside the running bundle, never from --project.
+!!! Isolated Python sets the working directory and then execs Cargo directly.
+rust-project receives root as text, action as text, args as array of text returns number begin paragraph
+    when action equals "live" then
+        say "djinn: live requires a NIL project"
+        give 1
+    end when
+    variable launch as array of text is ["-I", "-S", "-B", "-c"]
+    append ("import os, pathlib, runpy" plus newline plus
+        "bundle = pathlib.Path('/proc', str(os.getppid()), 'exe')" plus newline plus
+        "if not bundle.is_file(): raise SystemExit('djinn rust: Linux procfs required')" plus newline plus
+        "script = pathlib.Path(os.readlink(bundle)).parent / 'djinn/code/scripts/rust.py'" plus newline plus
+        "if not script.is_file() or script.resolve() != script: raise SystemExit('djinn rust: missing or unsafe provider')" plus newline plus
+        "runpy.run_path(str(script))['main']()") to launch
+    append root to launch
+    append action to launch
+    repeat for each item in args
+        append item to launch
+    end repeat
+    when action equals "run" then
+        variable ran is nil.std.system.process::run_foreground with "python3", launch
+        when ran.is-error with nothing then
+            say "djinn rust: could not start provider"
+            give 1
+        end when
+        give ran.unwrap with nothing
+    end when
+    variable result is nil.std.system.process::run with "python3", launch, BUILD_TIMEOUT_MS
+    when result.is-error with nothing then
+        say ("djinn rust: " plus result.unwrap_error with nothing)
+        give 1
+    end when
+    value outcome is result.unwrap with nothing
+    when outcome.stdout does not equal "" then say outcome.stdout end when
+    when outcome.stderr does not equal "" then say outcome.stderr end when
+    give outcome.exit_code
+end paragraph
+
 !!! --- Running the toolchain -------------------------------------------------
 !!!
+!!! Use the driver's validated absolute entry and include paths. Reading the
+!!! bare manifest here would miss implicit search roots and path resolution.
+live-project receives nilbuild as text, sdk-root as text, project-dir as text, args as array of text returns number begin paragraph
+    variable query as array of text is []
+    append "describe" to query
+    append "--format" to query
+    append "nildata" to query
+    append "--project" to query
+    append (combine with part1 being project-dir, part2 being "nil.project.nildata") to query
+    append "--sdk" to query
+    append sdk-root to query
+    variable result is nil.std.system.process::run with nilbuild, query, BUILD_TIMEOUT_MS
+    when result.is-error with nothing then
+        say ("djinn live: " plus result.unwrap_error with nothing)
+        give 1
+    end when
+    variable outcome is result.unwrap with nothing
+    when outcome.stderr does not equal "" then
+        say outcome.stderr
+    end when
+    when outcome.exit_code does not equal 0 then
+        give outcome.exit_code
+    end when
+    variable parsed is nil.std.nildata::loads with source being outcome.stdout
+    when parsed.is-error with nothing then
+        say "djinn live: invalid project description from nilbuild"
+        give 1
+    end when
+    variable entry-field is nil.std.nildata::object_get with `value` being parsed.unwrap with nothing, key being "entry"
+    variable paths-field is nil.std.nildata::object_get with `value` being parsed.unwrap with nothing, key being "includePaths"
+    when (entry-field.is-error with nothing) or (paths-field.is-error with nothing) then
+        say "djinn live: expected a project description from nilbuild"
+        give 1
+    end when
+    variable entry-option is entry-field.unwrap with nothing
+    variable paths-option is paths-field.unwrap with nothing
+    when (entry-option.is-none with nothing) or (paths-option.is-none with nothing) then
+        say "djinn live: nilbuild omitted entry or includePaths"
+        give 1
+    end when
+    variable entry-text is nil.std.nildata::text_value with `value` being entry-option.unwrap with nothing
+    variable paths is paths-option.unwrap with nothing
+    variable count is nil.std.nildata::size with `value` being paths
+    when (entry-text.is-error with nothing) or (count.is-error with nothing) then
+        say "djinn live: invalid entry or includePaths"
+        give 1
+    end when
+
+    !!! Isolated Python loads the selected SDK, never a hive module supplied
+    !!! by the application directory or PYTHONPATH. No data enters Python code.
+    variable launch as array of text is []
+    append "-I" to launch
+    append "-S" to launch
+    append "-B" to launch
+    append "-u" to launch
+    append "-c" to launch
+    append ("import os, pathlib, runpy, sys, importlib.util" plus newline plus
+        "sdk = pathlib.Path(sys.argv.pop(1)).resolve()" plus newline plus
+        "os.environ['NIL_SDK'] = str(sdk)" plus newline plus
+        "sys.path.insert(0, str(sdk if (sdk / 'hive/live.py').is_file() else sdk / 'hive.zip'))" plus newline plus
+        "if not importlib.util.find_spec('hive') or not importlib.util.find_spec('hive.live'): raise SystemExit('djinn live: selected SDK is missing hive.live')" plus newline plus
+        "os.chdir(sys.argv.pop(1))" plus newline plus
+        "runpy.run_module('hive.live', run_name='__main__', alter_sys=True)") to launch
+    append sdk-root to launch
+    append project-dir to launch
+    append (entry-text.unwrap with nothing) to launch
+    variable i as number is 0
+    repeat while i is less than (count.unwrap with nothing)
+        variable member is nil.std.nildata::array_get with `value` being paths, index being i
+        when member.is-error with nothing then
+            say "djinn live: expected an array of include paths"
+            give 1
+        end when
+        variable element is member.unwrap with nothing
+        when element.is-none with nothing then
+            say "djinn live: missing include path"
+            give 1
+        end when
+        variable path-text is nil.std.nildata::text_value with `value` being element.unwrap with nothing
+        when path-text.is-error with nothing then
+            say "djinn live: invalid include path"
+            give 1
+        end when
+        append "-I" to launch
+        append (path-text.unwrap with nothing) to launch
+        set i to i plus 1
+    end repeat
+    !!! The bundled VM consumes one separator. Only parse leading, namespaced
+    !!! switches so ordinary application options stay intact. --live-args
+    !!! forces the rest through unchanged, even if they look like live flags.
+    variable remaining as number is 0
+    variable forwarding as boolean is no
+    repeat for each item in args
+        when forwarding then
+            append item to launch
+        otherwise when remaining is greater than 0 then
+            append item to launch
+            set remaining to remaining minus 1
+        otherwise when item equals "--live-probe" then
+            append "--probe" to launch
+            set remaining to 2
+        otherwise when item equals "--live-source" then
+            append "--source" to launch
+            set remaining to 1
+        otherwise when item equals "--live-line" then
+            append "--line" to launch
+            set remaining to 1
+        otherwise when item equals "--live-events" then
+            append "--events" to launch
+            set remaining to 1
+        otherwise when item equals "--live-events-fd" then
+            append "--events-fd" to launch
+            set remaining to 1
+        otherwise when item equals "--live-wait-for-fix" then
+            append "--wait-for-fix" to launch
+        otherwise
+            append "--" to launch
+            set forwarding to yes
+            when item does not equal "--live-args" and item does not equal "--" then
+                append item to launch
+            end when
+        end when
+    end repeat
+    when remaining is greater than 0 then
+        say "djinn live: expected --live-probe FUNCTION ID, --live-source FILE, --live-line N, --live-events FILE or --live-events-fd FD"
+        give 1
+    end when
+    when not forwarding then
+        append "--" to launch
+    end when
+    variable ran is nil.std.system.process::run_foreground with "python3", launch
+    when ran.is-error with nothing then
+        say ("djinn live: " plus ran.unwrap_error with nothing)
+        give 1
+    end when
+    give ran.unwrap with nothing
+end paragraph
+
 !!! Run a toolchain command (nilbuild build, nilbuild test, ...) as a bounded
 !!! child process and report what happened.  The output is the child's combined
 !!! stdout and stderr; the exit code is nilbuild's.  A child that cannot be
 !!! started or that overruns the timeout is an error, named plainly.
-public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as text,
-                              action as text, first-arg as number returns number begin paragraph
-    variable full-args as array of text is [action]
+public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as text, action as text, args as array of text, locked as boolean returns number begin paragraph
+    when action equals "live" then
+        give (live-project with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being project-dir, args being args)
+    end when
+    !!! Driver options precede -- so program arguments cannot override them.
+    variable full-args as array of text is []
+    append action to full-args
     append "--project" to full-args
     append (combine with part1 being project-dir, part2 being "nil.project.nildata") to full-args
     append "--sdk" to full-args
     append sdk-root to full-args
-    !!! Keep application arguments on the program side of the driver separator.
-    variable i is first-arg
-    when i is less than (arg_count with nothing) then
+    !!! Every project read can resolve packages, including check and test.
+    when locked then append "--locked" to full-args end when
+    when (the length of args) is greater than 0 then
         append "--" to full-args
-        when (arg with index being i) equals "--" then set i to i plus 1 end when
-        repeat while i is less than (arg_count with nothing)
-            append (arg with index being i) to full-args
-            set i to i plus 1
+        repeat for each item in args
+            append item to full-args
         end repeat
     end when
     variable result is nil.std.system.process::run with nilbuild, full-args, BUILD_TIMEOUT_MS
@@ -146,6 +429,181 @@ public run-toolchain receives nilbuild as text, sdk-root as text, project-dir as
     give outcome.exit_code
 end paragraph
 
+!!! Direct commands and the older "build check" form share one parser.
+build-options-index returns number begin paragraph
+    when (arg with index being 0) equals "build" and (arg_count with nothing) is greater than 1 then
+        variable second is arg with index being 1
+        when second equals "build" or second equals "test" or second equals "check" or second equals "run" or second equals "live" or second equals "clean" then
+            give 2
+        end when
+    end when
+    give 1
+end paragraph
+
+!!! The bundled VM removes the first --. Only a leading run --project
+!!! is ambiguous. Read the original token boundary, never infer it from
+!!! whether the target happens to exist. Procfs reports a file size of zero,
+!!! so use a bounded stream read and return only a fixed marker to Djinn.
+project-option receives first as number returns text begin paragraph
+    when first is at least (arg_count with nothing) then give "args" end when
+    when (arg with index being first) does not equal "--project" then give "args" end when
+    when (arg with index being (first minus 1)) does not equal "run" then give "project" end when
+    variable probe as array of text is ["-I", "-S", "-B", "-c"]
+    append ("import os" plus newline plus
+        "with open(f'/proc/{os.getppid()}/cmdline', 'rb') as f:" plus newline plus
+        "    words = f.read(131136).split(bytes(1), 5)[1:]" plus newline plus
+        "if words[:1] == [b'build']: words = words[1:]" plus newline plus
+        "if words[:3] == [b'run', b'--', b'--project']: print('args', end='')" plus newline plus
+        "elif words[:2] == [b'run', b'--project']: print('project', end='')") to probe
+    value reading is nil.std.system.process::run with "python3", probe, 5000
+    when reading.is-error with nothing then give "" end when
+    value result is reading.unwrap with nothing
+    when result.exit_code does not equal 0 then give "" end when
+    when result.stdout equals "project" or result.stdout equals "args" then give result.stdout end when
+    give ""
+end paragraph
+
+public build-project-root returns text begin paragraph
+    variable i is (build-options-index with nothing)
+    value option is project-option with first being i
+    when option equals "" then give "" end when
+    when option equals "args" then give (find-project-root with nothing) end when
+    set i to i plus 1
+    when i is at least (arg_count with nothing) then give "" end when
+    variable selected is arg with index being i
+    when selected equals "" then give "" end when
+    variable root is nil.std.io::normalize with path being (nil.std.io::absolute with path being selected)
+    !!! CI takes exactly a managed directory. Do not silently switch
+    !!! drivers when given a nonexistent or unrelated manifest.
+    when (arg with index being 0) equals "ci" and not (nil.std.io::directory_exists with path being root) then give "" end when
+    when (nil.std.io::basename with path being root) equals "nil.project.nildata" or (nil.std.io::basename with path being root) equals "Cargo.toml" then
+        when (arg with index being 0) equals "ci" or not (sdk-file with path being root) then give "" end when
+        set root to parent with path being root
+    end when
+    when nil.std.io::directory_exists with path being (exec-path with root being root) then give root end when
+    give ""
+end paragraph
+
+!!! CI always inspects the selected checkout's index. A standalone staged
+!!! audit still honors Git's temporary index during a partial commit.
+prepare-ci-environment returns boolean begin paragraph
+    repeat for each name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_QUARANTINE_PATH", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"]
+        value removed is unset-environment-variable with name being name
+        when removed.is-error with nothing then give no end when
+    end repeat
+    give yes
+end paragraph
+
+!!! The same lowercase, hyphen-separated project names accepted by setup.sh.
+valid-ci-name receives name as text returns boolean begin paragraph
+    value compiled is nil.std.text::compile_pattern with "[a-z0-9]+(-[a-z0-9]+)*"
+    when compiled.is-error with nothing then give no end when
+    value hit is nil.std.text::full_match with (compiled.unwrap with nothing), name
+    when hit.is-error with nothing then give no end when
+    give (hit.unwrap with nothing).is-some with nothing
+end paragraph
+
+public build-command-run receives root as text, subject as audit-subject returns number begin paragraph
+    variable i is (build-options-index with nothing)
+    variable action is arg with index being (i minus 1)
+    when root equals "" then
+        say "djinn: expected a managed project directory containing .execute/"
+        give 1
+    end when
+    when action equals "clean" and i equals (arg_count with nothing) then
+        give (clean-run with nothing)
+    end when
+    value option is project-option with first being i
+    when option equals "" then
+        say "djinn run: could not verify the project argument boundary"
+        give 1
+    end when
+    when option equals "project" then set i to i plus 2 end when
+    variable args as array of text is []
+    when i is less than (arg_count with nothing) then
+        when action does not equal "run" and action does not equal "live" then
+            say "usage: djinn ci|build|test|check|run|live [--project DIR] [run or live: -- ARG...]"
+            give 1
+        end when
+        !!! Bundled nilinterpreter consumes the first --, while a caller
+        !!! invoking the bytecode directly can leave it in the argument list.
+        when (arg with index being i) equals "--" then
+            set i to i plus 1
+        end when
+        repeat while i is less than (arg_count with nothing)
+            append (arg with index being i) to args
+            set i to i plus 1
+        end repeat
+    end when
+    when action equals "clean" then
+        say "usage: djinn clean"
+        give 1
+    end when
+    when action equals "ci" then
+        when not (prepare-ci-environment with nothing) then
+            say "djinn ci: could not isolate the selected Git checkout"
+            give 1
+        end when
+    end when
+    variable gate is (audit-build with root being root)
+    when gate does not equal 0 then
+        give gate
+    end when
+    value project is (read-build-project with root being root)
+    when action equals "ci" then
+        value git-path is combine with part1 being root, part2 being ".git"
+        when (nil.std.io::directory_exists with path being git-path) or (exists with path being git-path) then
+            set gate to (audit-index with root being root)
+            when gate does not equal 0 then give gate end when
+        end when
+        set gate to (inspect-project with root being root)
+        when gate does not equal 0 then give gate end when
+        when not (valid-ci-name with name being project.name) or project.driver equals "" then
+            say "djinn ci: expected a single matching djinn.project.v1 canon and supported project driver"
+            give 1
+        end when
+        when not (valid-project-version with root being root, declared being project.version, driver being project.driver) then
+            say "djinn ci: expected a valid release in both the root version file and the project canon"
+            give 1
+        end when
+        set subject.name to project.name
+        set subject.version to project.version
+        say ("djinn ci: " plus project.name plus " " plus project.version)
+        when project.driver equals "rust" then append project.version to args end when
+    end when
+    when project.driver equals "rust" then
+        give (rust-project with root being root, action being action, args being args)
+    otherwise when project.driver does not equal "nil" then
+        say "djinn: expected one djinn.<name>.nildata project canon with the rust tag for a root Cargo package"
+        give 1
+    end when
+    variable manifest-dir is (find-manifest-dir with root being root)
+    !!! The starter builds Djinn itself. Other projects must have their own
+    !!! application manifest before CI can report a successful build.
+    when action equals "ci" and project.name does not equal "execute" and manifest-dir equals (combine with part1 being root, part2 being ".execute/djinn/code") then
+        say "djinn ci: found only Djinn's bundled manifest, expected a project nil.project.nildata"
+        give 1
+    end when
+    when manifest-dir equals "" then
+        say "djinn: no nil.project.nildata found under " plus root
+        give 1
+    end when
+    variable sdk-root is (find-sdk-root with root being root)
+    when sdk-root equals "" then
+        say "djinn: no complete NIL SDK found (need nilbuild, nilcompiler and nilstd)"
+        give 1
+    end when
+    variable nilbuild is (nilbuild-in with sdk-root being sdk-root)
+    variable steps as array of text is [action]
+    when action equals "ci" then set steps to ["check", "test", "build"] end when
+    repeat for each step in steps
+        when action equals "ci" then say ("djinn ci: nil " plus step) end when
+        value status is (run-toolchain with nilbuild being nilbuild, sdk-root being sdk-root, project-dir being manifest-dir, action being step, args being args, locked being (action equals "ci"))
+        when status does not equal 0 then give status end when
+    end repeat
+    give 0
+end paragraph
+
 !!! nilbuild has no clean subcommand. Retain Djinn's local cleanup route.
 public clean-run returns number begin paragraph
     variable root is (find-project-root with nothing)
@@ -156,7 +614,7 @@ public clean-run returns number begin paragraph
     !!! The build output lives in the project's build directory (the manifest's
     !!! outputDirectory, conventionally "build" under the code area).  Remove it.
     variable build-dir as text is combine with part1 being root, part2 being ".execute/djinn/code/build"
-    when directory-exists with path being build-dir then
+    when nil.std.io::directory_exists with path being build-dir then
         variable removed is nil.std.io::delete with path being build-dir
         when removed.is-error with nothing then
             say ("djinn clean: could not remove " plus build-dir)
@@ -167,42 +625,4 @@ public clean-run returns number begin paragraph
     end when
     say "djinn clean: nothing to clean (no build directory)"
     give 0
-end paragraph
-
-!!! Both "djinn test" and the original "djinn build test" select test.
-!!! Every NIL verb resolves the same application manifest and SDK.
-public build-command-run returns number begin paragraph
-    variable action is arg with index being 0
-    variable first as number is 1
-    when action equals "build" and (arg_count with nothing) is greater than 1 then
-        set action to arg with index being 1
-        set first to 2
-    end when
-    when action does not equal "run" then
-        when (arg_count with nothing) does not equal first or
-             (action does not equal "build" and action does not equal "check" and
-              action does not equal "test" and action does not equal "clean") then
-            say "usage: djinn [build] build|check|test|run|clean [run: -- ARG...]"
-            give 1
-        end when
-    end when
-    when action equals "clean" then give (clean-run with nothing) end when
-    value root is find-project-root with nothing
-    when root equals "" then
-        say "djinn: no project root found (no .execute/ above the cwd)"
-        give 1
-    end when
-    value folder is find-manifest-dir with root being root
-    when folder equals "" then
-        say "djinn: no nil.project.nildata found"
-        give 1
-    end when
-    value sdk is find-sdk-root with root being root
-    when sdk equals "" then
-        say "djinn: set NIL_SDK to an SDK with nilbuild, nilcompiler and nilstd"
-        give 1
-    end when
-    value driver is nilbuild-in with sdk-root being sdk
-    give run-toolchain with nilbuild being driver, sdk-root being sdk, project-dir being folder,
-                            action being action, first-arg being first
 end paragraph

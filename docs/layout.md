@@ -1,45 +1,61 @@
 # The canonical layout
 
-Every managed project has this shape. A migration's job is to make an existing
-directory match it. `djinn inspect` reports every deviation.
+This layout describes a full starter checkout. [Existing projects](projects.md)
+can use the kit externally. [CMake projects](cmake.md) also support source
+units without a private copy of the tool.
 
-**All repository file names are lowercase.** `license`, not `LICENSE`.
-`readme.md`, not `README.md`. Set by the owner; do not reintroduce the
-uppercase spellings.
+Use lowercase names for project files such as `license` and `readme.md`.
+Keep the spelling of format-defined paths such as Forge's `.exec/refs/HEAD`.
 
 ## What you clone
 
-The root repository is **`execute`**. It is public. It carries the license,
-the notices, the corp documentation and everything else a basic repo needs, so
-a fresh clone is already a conforming Execute project before anything is built.
+The public starter includes the license, notices, project documentation,
+Djinn bundle and providers.
 
 ```
-execute/                     ← clone this; it becomes your project
+exec/                        starter checkout
 ├── license                  MIT, Execute copyright
 ├── notice.md
 ├── readme.md
-├── seed.md                  the reconstruct-it-cold document
-├── VERSION                  one line, the Execute rolling version
+├── .execute-adam/seed.md    project orientation for agents
+├── version                  one line, the Execute rolling version
 ├── djinn.<name>.nildata     the project canon (see below)
 ├── docs/                    the corp documentation, travelling in the repo
-├── code/                    ← the project's own source goes here
+├── code/                    optional application sources
 ├── logs/                    the project's own logs
+├── .exec/                   Forge history carried by Git
 ├── .execute/                the managed pipeline (see below)
 └── setup.sh                 the one script a fresh clone runs
 ```
 
-## The project canon — tags, not workflows
+## Forge history in `.exec/`
 
-`setup.sh --name <name>` writes **`djinn.<name>.nildata`** at the project
-root.  This is the project's declared form: what it is, what it builds, and
-where builds land.
+Git carries the source and the portable Forge store together. A fresh starter
+tracks `.exec/refs/HEAD` containing `ref: heads/main` followed by a newline.
+The first Forge snapshot adds `.exec/refs/heads/main` and compressed objects
+at `.exec/objects/<first two hex digits>/<full 64-digit object ID>`.
+Native configuration and the Forge index stay local.
 
-**It carries tags, not workflows.** The tags say what the project *is* —
-`c`, `matrix`, `ny`, `rust`, whatever it uses. The build system knows
-internally how each tag builds and where it installs. Individual projects
-arrange their own space outside `.execute/` however their language requires;
-Djinn routes builds to the right target from the tags. There is no per-project
-workflow definition to maintain — the tag *is* the configuration.
+With a Git author identity configured, stage the intended files in Git, then
+run `.execute/djinn.an vcs --backend forge snapshot -m "Describe the change"`.
+Djinn snapshots the full audited Git index excluding `.exec/`, verifies the
+result and stages the Forge objects and refs. Review the staged changes and
+commit them together in Git. Unstaged edits stay out of the snapshot. Forge
+0.2.0 records the staged Unix executable flag. Use `vcs --backend forge verify`
+and `vcs --backend forge export DIR` for independent recovery checks.
+
+**Compression offers no confidentiality.** Treat the contents, author
+identity and message as public. Seal private notes before staging them.
+See [version control](vcs.md) and [private notes](secrets.md).
+
+## The project manifest
+
+`setup.sh --name <name>` names an unchanged starter manifest
+`djinn.<name>.nildata`. It preserves customized manifests. The declared
+name and version identify the project. Managed NIL projects use their
+native manifest and managed Rust packages use the `rust` tag. Explicit
+`build.driver` settings select CMake or the generic project workflow.
+Follow the guide for your driver before choosing commands or output paths.
 
 ```
 nildata 1
@@ -51,22 +67,20 @@ object
     item is "matrix"
     item is "ny"
   end array
-  areas is an array          ← which areas this project actually uses
+  areas is an array
     item is "code"
     item is "docs"
     item is "logs"
   end array
-  build is an object         ← where the pipeline puts things
-    output is "djinn-void"       ← all build output
-    install is "djinn-runtime"   ← passing builds, installed
-    inSourceDebug is "code"    ← debug artifacts stay in source
+  build is an object
+    output is "djinn-void"
+    install is "djinn-runtime"
+    inSourceDebug is "code"
   end object
 end object
 ```
 
-The canon is read by the build pipeline, by `djinn inspect`, and by the
-wizard. It is the one place a project states what it is; everything else
-derives from it.
+For the version and identity requirements of each driver, see [versioning](versioning.md).
 
 ## What ships, and what setup builds
 
@@ -90,11 +104,12 @@ conforms to.
 │   └── standards/
 ├── djinn-runtime/     compiled support applications, organized and
 │   │                  versioned.  Support tools are cloned into the void,
-│   │                  built, and installed here.  The Enigma databases
-│   │                  live under runtime/warehouse.
+│   │                  built, and installed here. The warehouse holds
+│   │                  encrypted notebook objects.
+│   ├── bin/           local executables and provenance created by setup
 │   ├── audits/        the audit trail — everything we do, append-only
 │   ├── logs/          the runtime's own internal logs
-│   ├── warehouse/     the Enigma databases (dual-encrypted at rest)
+│   ├── warehouse/     encrypted note objects and the future Enigma store
 │   ├── prompts/       the agent prompts that travel with the runtime
 │   └── analysis/      the language surface files
 ├── djinn-void/        the void: temp clones, scratch, trash.  Never canon.
@@ -125,10 +140,9 @@ the hoard. **Nothing keeps a divergent copy.** If a project's file disagrees
 with the hoard, the hoard wins and the project is reconciled — `setup.sh`
 enforces this and `djinn inspect` reports it.
 
-The hoard will also carry an **Enigma stripe**: one database that the
-notebooks, the vault and the rest migrate into. That is how encrypted data and
-files live in a public repo, looking like normal operating files, with the
-devs holding the key to decrypt what is private. See the warehouse rule below.
+The Enigma database adapter is planned. Today's notebook uses a separate
+encrypted object store under `djinn-runtime/warehouse/`. Its format, object
+sizes and timing are visible to readers of the Git history.
 
 > **The hoard is canon.** There is no separate `canon/` folder. A thing's
 > authoritative declared form is the hoard's; admission validates against it.
@@ -153,11 +167,21 @@ separation from the void is what makes a build reproducible and a rollback
 possible: the void can be cleared at any moment without taking the working
 toolchain with it.
 
-The Enigma databases live under `djinn-runtime/warehouse/`. Their shard names
-are chosen so they expose nothing — not that they are a shard database, not
-that they hold anything of value. They are **dual-encrypted at rest** by the
-Djinn encryption layer (the Cromptomancer idea, re-implemented in our own
-Matrix tooling), and still safe to sit in a public tree.
+[Setup](bootstrap.md) installs the pinned Forge build as `bin/exec-forge`
+and records its origin, revision, Git tree, manifest, lockfile and executable
+digests in `bin/exec-forge.json`. Both files stay local. The public
+[Forge repository](https://github.com/exec-software/exec-forge) and any
+offline mirror must contain the pinned release commit and tree. Cargo builds
+only the verified source blobs, manifest and lockfile with `--locked`.
+
+The public notebook lives in `djinn-runtime/warehouse/objects/`. Each
+extensionless filename is the lowercase SHA-256 of the complete encrypted
+object. The title and body are encrypted twice. Only the empty warehouse
+placeholder and these objects belong in Git. The wrapped local private key
+and all plaintext stay outside the checkout. See [the notebook guide](secrets.md).
+
+The Enigma database adapter is still pending. The separate legacy vault uses
+a cleartext index and must stay local.
 
 ### `djinn-void/` — the void
 
@@ -195,16 +219,19 @@ loses the distinction permanently.
 
 | Area | Committed |
 | --- | --- |
-| `docs/`, `seed.md`, `license`, `notice.md`, `VERSION` | yes — they travel in the repo |
+| `docs/`, `.execute-adam/seed.md`, `license`, `notice.md`, `version` | yes, shared project files |
+| `.exec/refs/HEAD`, `.exec/refs/heads/main`, `.exec/objects/` | yes, the starter HEAD and subsequent Forge history |
+| Other `.exec/` data, `.execute/djinn-runtime/bin/`, `.git/hooks/` | no, local to the checkout |
 | `.execute/djinn-hoard/` | yes — it is the gospel and the canon |
 | `.execute/djinn/readme.md` | yes — the working folder's marker |
 | `.execute/djinn-void/`, `djinn-templates/`, `djinn-licensing/`, `djinn-api/`, `djinn-archive/` | yes — shipped with a `.gitkeep` (or readme); setup verifies, never creates |
 | `.execute/djinn-runtime/` skeleton (`.gitkeep`s) | yes — the directory shape |
-| `.execute/djinn-runtime/audits/` | yes — an audit trail that can be dropped is not one |
-| `code/` | yes |
+| `.execute/djinn-runtime/audits/` | only the placeholder, local snapshots and events are ignored |
+| Application sources, such as `code/` | yes, when present |
 | `logs/` | the directory only, via `.gitkeep` |
 | `.execute/djinn/code/` | yes — Djinn's source |
-| `.execute/djinn.an` | no — built, installed by the pipeline |
-| `.execute/djinn-void/` | no — the void |
-| `.execute/djinn-runtime/warehouse/` contents | no — dual-encrypted; the key is not here |
+| `.execute/djinn.an` | yes, the bundled starter tool |
+| `.execute/djinn-void/` contents | only the placeholder, temporary clones and builds are ignored |
+| `.execute/djinn-runtime/warehouse/objects/<id>` | yes, authenticated notebook ciphertext only |
+| `.execute/djinn-runtime/vault/` and other warehouse contents | no, except the empty warehouse placeholder |
 | `.execute/djinn-templates/`, `djinn-licensing/` contents | no — generated |

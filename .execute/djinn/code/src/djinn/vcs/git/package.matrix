@@ -1,0 +1,31 @@
+!!! Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+!!! The index gate has to run even in the standalone pinned hook.
+book djinn.vcs.git
+
+read nil.std.system.process
+read nil.std.text
+
+!!! Git is queried by object ID, never by a working-tree file name. Neither
+!!! .gitignore nor a clean unstaged copy can hide a staged secret. Read the
+!!! whole index, including initial commits, and never check it out to disk.
+public git-output receives root as text, command as text, option as text, argument as text returns text begin paragraph
+    variable args as array of text is []
+    append "--no-replace-objects" to args
+    append "-C" to args
+    append root to args
+    append command to args
+    append option to args
+    when argument does not equal "" then
+        append argument to args
+    end when
+    variable ran is nil.std.system.process::run with "git", args, 30000
+    when ran.is-error with nothing then
+        give ""
+    end when
+    variable outcome is ran.unwrap with nothing
+    when outcome.exit_code does not equal 0 or (nil.std.text::length with s being outcome.stdout) is at least 16777216 then
+        give ""
+    end when
+    !!! Distinguish an empty blob or new empty index from a failed read.
+    give "+" plus outcome.stdout
+end paragraph

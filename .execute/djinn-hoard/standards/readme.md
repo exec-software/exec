@@ -46,6 +46,12 @@ describes code nobody writes.
 **Until `analysis/` is annotated, the three NIL profiles are drafts.** They say
 so at the top of each file.
 
+## Hivemind binary source
+
+The [Hivemind draft](languages/hivemind.md) and [machine profile](profiles/hivemind.nildata)
+cover the NIL Framework’s binary `.hvb` input. Use the binary inspector for
+source positions and retain raw bytes in Git.
+
 ## Everything else
 
 For languages we did not design, the standard is a **named base plus our

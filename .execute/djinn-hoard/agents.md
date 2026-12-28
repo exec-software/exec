@@ -25,38 +25,26 @@ measuring independently.
 - Check a build's exit code directly. Piping it through `tail` reports the
   pipe's status and has hidden a failing build more than once.
 
-## 2. Fix the support projects — do not ask
+## 2. Fix support projects at the source
 
-Standing grant, owner, 2026-12-23:
-
-> If you find issues in any one of the support projects — NIL STL missing
-> something that is generic that should be there, something wrong with Enigma,
-> something needs to be extended — go ahead and just do it, no need to ask.
-> Just document it.
-
-**Why**, in the owner's framing: all projects at Execute play off each other
-and are developed together. They serve as live tests of each other, they give
-us creative ideas for problems we did not know we had, and they find weaknesses
-we normally would not spot.
-
-So: fix it in the support repo, document the change there *and* in the
-consuming project's roadmap, and commit it. Do not open a question. Do not
-write a work-around in the consumer and leave the real gap in place — that is
-how two sources of truth start.
+A defect in a shared library can affect multiple applications. Within the
+authorized scope, fix it in the support project and document the change
+there and in the consuming project's roadmap. Report any dependency that
+requires separate access or review.
 
 ## 3. Commit often, push often, always review
 
-Standing rule, owner, 2026-12-23:
-
-> We always commit and push often, and we always do a pull request / code
-> review. If we find a merge issue, just handle it. No surprises when it comes
-> time to review.
-
-- Commit at each coherent step. Push it.
-- Open the pull request **early**, not at the end.
-- Resolve conflicts as part of the work. Do not stop to ask.
+- Commit coherent changes. Push to the approved branch and open a pull
+  request early when publication and review have been authorized.
+- Resolve conflicts as part of integration and rerun the affected checks.
 - A reviewer should never meet a surprise: if the branch changed shape, say so
   in the pull request before they find it.
+
+Use [Djinn VCS](vcs.md) for repository operations. Check `djinn vcs status`
+and `djinn vcs conflicts` before integrating changes. A Forge snapshot
+records the staged tree and adds native history to the Git index. Review
+that index before the separate Git commit. Publication and review creation
+are explicit actions.
 
 ## 4. Nothing is fully retired
 
@@ -82,7 +70,7 @@ implementation was falsified at this scale*, never *the idea is dead forever*.
 
 - A decision that changes a name, a format, a keyword or a layout gets an
   **ADR** in `docs/adr/`. No exceptions for "small" ones.
-- A fact learned the hard way goes in `seed.md`, not in a commit message.
+- Keep reusable operating guidance in `.execute-adam/seed.md`.
 - Keep `docs/roadmap.md` current *as you work*, not at the end.
 - A platform-level term gets a row in the nomenclature table before it is used
   in code.
@@ -94,22 +82,24 @@ implementation was falsified at this scale*, never *the idea is dead forever*.
 
 - A key, token, certificate or credential **never** enters a repository, not
   even in a test fixture, not even commented out, not even "temporarily".
-- Any credential found while working is **copied** to `exec-corp-vault`. The
-  original stays where it is. No asking.
-- Material that must stay hidden but is not high-risk, not IP and not PII
-  belongs in the project's sealed vault — that is what it is for. See
-  `docs/secrets.md` for the boundary, which is drawn deliberately tightly.
+- If you find a credential, report its location without copying the value.
+  Follow the project's incident procedure for revocation or rotation.
+- IP notes may enter the project only through `djinn notes`. Keep the source,
+  key and decrypted output outside all Git worktrees. The legacy vault and
+  its index are local only. See `docs/secrets.md` for the exact workflow.
+- Run `djinn audit --staged` before committing. A worktree scan cannot tell
+  you what the Git index contains.
 - If you are unsure whether something is a secret, treat it as one.
 
 ## 8. Standards are inherited, not invented
 
 - Do not start a competing convention in a project. If the standard is wrong,
-  change the standard in `standards/` and let it propagate.
-- **If a language you are using has no profile in `standards/languages/`,
-  write one.** That is the rule, not an invitation. A stub that records the
-  three decisions you actually made beats no document.
+  change the standard in `.execute/djinn-hoard/standards/` and let it propagate.
+- Add a language guide under `standards/languages/` and its matching profile
+  under `standards/profiles/` in the hoard when either is missing. Start
+  with the conventions the project actually uses.
 - Every source file carries the copyright. One definition, in
-  `standards/profiles/copyright.nildata`.
+  `.execute/djinn-hoard/standards/profiles/copyright.nildata`.
 
 ## 9. Scope
 

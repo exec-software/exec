@@ -22,7 +22,7 @@
 !!! Sections marked  [BROKEN] do not work in the current SDK and are recorded
 !!! so nobody rediscovers them.  Each says what was measured.
 !!!
-!!! Grammar source: exec-nil-framework/matrix/docs/grammar.ebnf
+!!! Grammar source: exec-nilf/matrix/docs/grammar.ebnf
 !!! ===========================================================================
 
 

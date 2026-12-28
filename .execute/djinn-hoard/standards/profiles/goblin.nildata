@@ -8,7 +8,7 @@ object
   extensions is an array
     item is ".goblin"
   end array
-  grammar is "exec-nil-framework/goblin/docs/grammar.ebnf"
+  grammar is "exec-nilf/goblin/docs/grammar.ebnf"
   surfaceDecision is "execute/docs/adr/0002-goblin-keeps-canticles-surface.md"
   identifiers is an object
     case is "snake"

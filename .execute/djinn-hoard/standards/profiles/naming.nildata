@@ -24,6 +24,40 @@ object
       authority is "exec-anomalous ADR 0172"
     end object
     item is an object
+      name is "nilf"
+      areas is an array
+        item is "agent"
+        item is "aix"
+        item is "aperture"
+        item is "assembler"
+        item is "build"
+        item is "check"
+        item is "compiler"
+        item is "debugger"
+        item is "displacer"
+        item is "goblin"
+        item is "hive"
+        item is "interpreter"
+        item is "layout"
+        item is "linker"
+        item is "lsp"
+        item is "mobile"
+        item is "notebook"
+        item is "profile"
+        item is "research"
+        item is "runtime"
+        item is "schema"
+        item is "sdk"
+        item is "shell"
+        item is "std"
+        item is "test"
+        item is "vscode"
+        item is "web"
+        item is "webview"
+      end array
+      vocabulary is "open"
+    end object
+    item is an object
       name is "nil"
       areas is an array
         item is "framework"

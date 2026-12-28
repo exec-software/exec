@@ -1,89 +1,47 @@
 # Seed — Djinn (2026-12-23)
 
-Read this before anything else. It exists so a fresh agent can reconstruct the
-whole picture after a token cutoff, and so a human can stop re-explaining the
-same five things.
-
-Then read, in order:
+Start with these documents.
 
 1. `docs/charter.md` — what Djinn is and what it refuses to be.
 2. `docs/agents.md` — **the rules you are bound by.** Not optional.
 3. `docs/roadmap.md` — what is done, what is next, what is deferred.
-4. `standards/readme.md` — the coding standards and how they are enforced.
+4. `.execute/djinn-hoard/standards/readme.md` — language and formatting standards.
 5. `docs/layout.md` — where everything goes, and the one rule per area.
-6. `exec-anomalous-canon-template/seed.md` — the prior art this supersedes.
+6. `docs/bootstrap.md` — setup and continuous integration.
 
-Two prompts exist to be pasted rather than read: `prompts/agent.md` (working in
-a managed project) and `prompts/migrate.md` (converting a directory to this
-format).
+The working prompt is `.execute/djinn-runtime/prompts/agent.md`.
 
 ## Why this repository exists
 
-Nathan's words, 2026-12-23, lightly edited:
+Djinn gives maintainers and agents a common way to select projects, check
+versions, run builds and tests, and protect the Git index. A project can
+start from the kit or use a trusted kit from a separate checkout.
 
-> I'm sick of having to go explain the versioning scheme, or the new
-> open-source layout, or the project repo, or our workflow with secret
-> checking and using Matrix tools, etc.
+## Layout and drivers
 
-That is the problem. Not "we need a build tool". Every Execute project has a
-slightly different answer to the same questions, every new agent session
-re-derives them, and the answers live in whichever chat happened to produce
-them. **Djinn is the single managed pipeline that holds those answers and
-enforces them**, in every repository, for every language, for humans and
-agents alike.
+The starter ships the command at `.execute/djinn.an` with adjacent providers
+in `.execute/djinn/code/scripts/`. Setup checks the existing structure.
+The hoard holds the shared documents and standards, the runtime holds local
+support tools, and `.execute/djinn-void/` holds generated output. See
+`docs/layout.md` for the full layout and tracking rules.
 
-The second problem is that we build with CMake here and SCons there and a
-hand-rolled shell script somewhere else. One consistent build system.
-
-## The shape
-
-A project is a **root repo** that is cloned, after which **one script runs**
-and a **`.djinn/` folder** appears. From that moment the project is *managed*:
-Djinn owns its build, its documentation, its secrets, its naming, its version
-number, and its audit trail. The comparison is Unreal Build Tool or a JetBrains
-project — **in concept, not in practice**. We are not cloning their design.
-
-```
-exec-<project>/                  the root repo  ("A")
-├── .djinn/                      the Execute runtime  — the managed pipeline
-│   ├── canon/                   this project's declared form
-│   ├── origin/                  SOURCE for tools / supporting tools  (never a binary)
-│   ├── toolchain/               installed, versioned tool builds
-│   ├── temp/                    managed temp  — ALL build output lands here
-│   ├── devnull/                 the void  — temp clones, scratch, trash
-│   ├── vault/                   sealed secrets  (Enigma store)
-│   ├── audits/                  the audit trail  — everything we do
-│   └── logs/                    internal logs  (the runtime's own)
-├── code/                        the project's own source
-├── docs/                        the project's documents
-├── libs/                        libraries depended on and built against
-├── logs/                        the project's own logs
-└── standards/                   inherited, verified against upstream
-```
-
-`docs/layout.md` is the authority on this, including the one rule that governs
-each area. Two are easy to get wrong and both are enforced: **`origin/` holds
-source and never a binary**, and **all build output goes to `temp/`**.
-
-`exec-djinn-map` is the **root repo that is cloned to start a project** — the
-map of the estate. It is public. This repository, `exec-djinn`, is the tool.
-Both may be public, as may any support tool we build off.
+Read the selected `djinn.<name>.nildata` before choosing commands. Follow
+`docs/bootstrap.md` for managed NIL and Rust, `docs/cmake.md` for CMake and
+its source units, or `docs/projects.md` for an existing project's recipes
+and source packages.
 
 ## Naming — the cascading scheme
 
 ```
-exec-<project>-<area>-<subsystem>
+exec-<project>[-<area>[-<subsystem>]]
 ```
 
-Enforced, not suggested. `exec-nil-framework-web-runtime` is well formed.
-`exec-webthing` is not. See `docs/naming.md` for the full grammar, the
-registered projects and areas, and how the check runs.
+NIL Framework uses `exec-nilf` for the root and names such as
+`exec-nilf-runtime-freestanding` for units. See `docs/naming.md` for the
+full grammar, the registered projects and areas, and how the check runs.
 
-Note the live tension, recorded rather than hidden: `exec-anomalous` already
-uses `exec-anomalous-<category>-<name>` from its ADR 0172, where *category* is
-a closed set (`vessels`, `applications`, `grimoire`, `canon`). The cascading
-scheme generalises it — *area* is the same slot as *category*. Reconciling the
-two is **ADR 0003**, open.
+Some existing projects use a closed category list for the area component.
+Reconciliation with the general naming scheme remains open.
 
 ## The language family
 
@@ -93,20 +51,9 @@ two is **ADR 0003**, open.
 | **Matrix** | the prose language, book/paragraph/sentence | `.matrix` |
 | **Goblin** | the Anomalous shell — our PowerShell slot | `.goblin` |
 
-**Goblin is official as of 2026-12-23** and the name is deliberate: it was the
-first pseudo-language Nathan wrote in middle school. It replaces two earlier
-names, and both are retired:
-
-- **"Matrix CLI"** and **"Morpheus"** — working names used in conversation.
-- **"Canticle"** — the generated name in `exec-anomalous` ADR 0010, which is
-  the *same language slot*: the typed, capability-explicit command language for
-  Anomalous. ADR 0010 and roughly thirty files across `exec-anomalous` still
-  say Canticle. Renaming them is **ADR 0002**, and the work is tracked in
-  `docs/roadmap.md`.
-
-The old `exec-goblin` — a Rust agentic IDE workspace — is **gone**. The name is
-recycled with the owner's explicit say-so. Its tree is preserved rather than
-deleted, per the standing "nothing is fully retired" principle.
+Goblin is the current name for the shell. Earlier design documents may use
+`Canticle`, `Matrix CLI` or `Morpheus`. See `docs/adr/0002-goblin-keeps-canticles-surface.md`
+for the naming decision and `docs/roadmap.md` for remaining work.
 
 ## Formats — not negotiable
 
@@ -130,51 +77,33 @@ alternative is no documentation at all, which is the state we are leaving.
 
 ## The copyright
 
-Changed 2026-12-23 to Roman numerals, by the owner:
+The source header uses the founding year and the current end year in Roman
+numerals. Follow `.execute/djinn-hoard/standards/profiles/copyright.nildata`.
 
-```
-Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
-```
+## Working agreements
 
-Two spaces after the period: house style. **MMVIII is 2008**, the founding
-year carried forward from the existing license, and the end year is recomputed
-each year. The owner's note asked for "XXIII - MXIII", which reads as shorthand
-(XXIII is 23 and MXIII is 1013); the full computed form was chosen and
-confirmed. Every source file carries it. `standards/profiles/copyright.nildata`
-is the one place it is defined, and `djinn inspect` enforces it.
+Follow `docs/agents.md` for scope, review and publication. Document changes
+to shared tooling in both the support project and its consumer. Keep
+commits focused and resolve integration issues before review.
 
-## Standing rules, written down so nobody asks again
+## Version control with Djinn
 
-Both granted by the owner on 2026-12-23 and both now permanent. They are
-restated in full in `docs/agents.md`, which is the enforced copy.
-
-1. **Cross-repo fix authority.** If work here exposes a gap in a support
-   project — the NIL STL missing something generic, something wrong with
-   Enigma, something that needs extending — **fix it. Do not ask. Document
-   it.** Every Execute project plays off every other, they are developed
-   together, and each is a live test of the rest. That is how we find the
-   weaknesses we would never have spotted and the problems we did not know we
-   had.
-2. **Commit and push often; always a pull request and a code review.** If a
-   merge issue turns up, handle it. **No surprises when it comes time to
-   review.**
-
-## Version control — Git now, Forge later
-
-**Forge is the official version control of Execute and Anomalous**, and it does
-not exist yet. Git is what we use today. Djinn is built so that this is a fact
-about a *backend* and not a fact about the tool: every command that touches
-version control goes through the VCS abstraction, and **nothing shells out to
-`git` directly**. A Git→Forge migration is expected, and one shortcut at a time
-is how it becomes impossible. See `docs/vcs.md`.
+Use `djinn vcs` for Git operations and conflict checks. Keep transport inside
+the VCS providers. Forge now runs alongside Git. Setup builds the pinned
+native tool and verifies the starter's `.exec/refs/HEAD`. A Forge snapshot
+reads the audited Git index and stages its native objects for a separate
+Git commit. Keep Git for transport and branching. Forge 0.2.0 preserves the
+staged executable bit. Verify history and export to a new directory for
+recovery checks. Never snapshot the working directory
+directly or treat compressed objects as private. See `docs/vcs.md`.
 
 ## What is done
 
 Beyond the scaffold: **ADR 0002 is decided and the Goblin front end is built
 and passing** — lexer, parser, tagged AST and canonical rendering, in
-`exec-nil-framework/goblin`, 86 checks, verified by running the tool on real
+`exec-nilf/goblin`, 86 checks, verified by running the tool on real
 files rather than by reading it. There is no evaluator, so nothing executes
-yet. The Djinn dashboard sits behind Goblin at the owner's direction.
+yet. The dashboard follows the Goblin evaluator.
 
 See `docs/roadmap.md` for the honest state of every piece, and never record a
 stage as done in this file without having run the artifact — see the standing
@@ -191,10 +120,19 @@ architecture*, and an agent that rediscovers them wastes a day:
   `dir.*` intrinsic family has no native lowering. It *does* work in a VM
   bundle. So anything that walks a tree ships as a VM bundle, anything else
   ships native, and `setup.sh` makes directories in shell.
-- **NIL has no subprocess intrinsic at all.** No `process.*`, `exec.*` or
-  `command.*`. One NIL tool cannot invoke another. Shell scripts are the
-  bridge, and a tool that names a command it cannot perform must exit 1 saying
-  so rather than printing a description of work it did not do.
+- **Current NIL supports bounded subprocesses.** Djinn drives nilbuild and
+  reads Git blobs through `nil.std.system.process`. Each captured stream is
+  capped at 16 MiB. Treat reaching the cap as an incomplete audit.
+- **Test the named reference, including all bytes.** Three historical Ny
+  tests used inputs different from their RFC labels. Run both VM routes with
+  the framework's `crypto_vectors_contract.py --also-bundle`. See the
+  [verification record](../docs/security-review-2026-12-25.md). Use
+  `notes verify` for count-only authentication, and refresh a Git hook from
+  a reviewed bundle after upgrading.
+- **The working tree can hide a staged secret.** Check actual Git blobs with
+  `audit --staged`. A failed integrity check must never update its baseline.
+- **Use `djinn notes` for IP.** Legacy vault entries expose plaintext names
+  and digests. See `docs/secrets.md` before sealing or recovering a notebook.
 - **Matrix identifiers fold case, `-` and `_` together.** `ENIGMA_LOG` and
   `enigma-log` are one name and collide.
 - **Matrix text has no escape sequences at all.** No `\n`, no `\"`. Use the
@@ -223,15 +161,11 @@ architecture*, and an agent that rediscovers them wastes a day:
   `nil.std.nildata::loads` is how to check one, and a canon file nothing ever
   loaded is a canon file nobody validated.
 
-## Open questions
+## Recorded decisions and open work
 
-1. ~~**Does Goblin keep Canticle's surface?**~~ **Answered 2026-12-24 — it
-   does.** `docs/adr/0002-goblin-keeps-canticles-surface.md` is Accepted:
-   Goblin is Canticle renamed, keeping `snake_case`, `|>`, K&R braces and
-   mandatory named arguments, because the slot is interactive-first and a
-   prose surface fails at a prompt. The front end is built against that
-   decision and its tests pass. What remains of ADR 0002 is the mechanical
-   rename of ~30 files in `exec-anomalous`.
-3. **Does the area vocabulary stay open?** See ADR 0003 above.
-4. **Where does the vault's root key live?** The whole vault design depends on
-   it and it cannot live in the repository. ADR 0005.
+- [ADR 0002](../docs/adr/0002-goblin-keeps-canticles-surface.md) retains the
+  shell's interactive syntax. The remaining rename is on the roadmap.
+- The scope of the area vocabulary is still open.
+- [ADR 0005](../docs/adr/0005-the-warehouse-root-key-lives-in-the-vault.md)
+  covers warehouse key custody. [ADR 0006](../docs/adr/0006-private-notebook-objects.md)
+  defines the separate local private key for IP notebooks.

@@ -81,6 +81,18 @@ public logs-path receives root as text returns text begin paragraph
     give combine with part1 being base, part2 being AREA_RUNTIME_LOGS
 end paragraph
 
+!!! Check each runtime component independently before writing a log or
+!!! baseline. A symlink supplied by a checkout is never a runtime directory.
+public prepare-runtime-area receives root as text, folder as text returns boolean begin paragraph
+    variable runtime is (area-path with root being root, area being AREA_RUNTIME)
+    variable made is create-directory-all with path being runtime
+    when (made.is-error with nothing) or not (directory-exists with path being runtime) then
+        give no
+    end when
+    variable created is create-directory-all with path being folder
+    give not (created.is-error with nothing) and (directory-exists with path being folder)
+end paragraph
+
 public hoard-path receives root as text returns text begin paragraph
     give area-path with root being root, area being AREA_HOARD
 end paragraph
@@ -113,7 +125,7 @@ public paths-run returns number begin paragraph
     say formatted "  hoard:     {hoard-path with root being root}   (the gospel; the canon)"
     say formatted "  djinn:     {area-path with root being root, area being AREA_DJINN}   (in-source; code in code/)"
     say formatted "  runtime:   {area-path with root being root, area being AREA_RUNTIME}   (installed builds, versioned)"
-    say formatted "  warehouse: {warehouse-path with root being root}   (Enigma databases, dual-encrypted)"
+    say formatted "  warehouse: {warehouse-path with root being root}   (encrypted notebook objects)"
     say formatted "  audits:    {audits-path with root being root}"
     say formatted "  logs:      {logs-path with root being root}"
     say formatted "  void:      {void-path with root being root}   (trash; never canon)"

@@ -9,7 +9,7 @@ exec-<project>[-<area>[-<subsystem>]]
 ```
 
 - **`exec`** — the fixed prefix. Every Execute repository carries it.
-- **`<project>`** — the product. `anomalous`, `nil`, `antimatter`, `liz`,
+- **`<project>`** — the product. `anomalous`, `nilf`, `antimatter`, `liz`,
   `djinn`.
 - **`<area>`** — the division within the product. Cascades.
 - **`<subsystem>`** — the unit within the area. Cascades further.
@@ -20,15 +20,14 @@ level.
 
 ## It cascades
 
-That is the whole point. Depth is meaningful, not decorative:
+NIL Framework uses `nilf` as its project segment.
 
 ```
-exec-nil-framework-web-runtime
-│    │   │         │   └── subsystem:  the runtime
-│    │   │         └────── area:       web
-│    │   └──────────────── project:    framework  (of NIL)
-│    └──────────────────── product:    nil
-└───────────────────────── prefix
+exec-nilf-runtime-freestanding
+│    │    │       └── subsystem
+│    │    └────────── area
+│    └─────────────── project
+└──────────────────── prefix
 ```
 
 A name tells you where a thing sits without opening it, and a sorted list of
@@ -39,7 +38,9 @@ repositories *is* the tree.
 ```
 exec-djinn                        the tool
 exec-djinn-map                    the root repo a project is cloned from
-exec-nil-framework-web-runtime
+exec-nilf                         NIL Framework root
+exec-nilf-compiler                compiler unit
+exec-nilf-runtime-freestanding
 exec-anomalous-vessel-testbed
 exec-antimatter-staging
 ```
@@ -49,10 +50,10 @@ exec-antimatter-staging
 | Name | Why |
 | --- | --- |
 | `exec-webthing` | no project segment; `webthing` is an area pretending to be a product |
-| `exec-nil-framework-webruntime` | compound segment — should cascade to `-web-runtime` |
-| `exec-NIL-framework` | not lowercase |
-| `exec_nil_framework` | wrong separator |
-| `nil-framework` | missing prefix |
+| `exec-nilf-runtimefreestanding` | compound segment — use `-runtime-freestanding` |
+| `exec-NILF-compiler` | not lowercase |
+| `exec_nilf_compiler` | wrong separator |
+| `nilf-compiler` | missing prefix |
 | `exec-liz-untracked-backup` | `untracked-backup` is a state, not a subsystem — this is a working copy, not a repository |
 
 ## The open tension with Anomalous
@@ -79,12 +80,13 @@ open.** Until it closes, the check validates *shape* — prefix, segment count,
 character set, cascade depth — and warns rather than fails on an unregistered
 area.
 
-## Working copies are not repositories
+## Repository names and local paths
 
-Fifteen `exec-nil-framework-*` directories sit on the Desktop unversioned.
-They are working copies. A working copy does not get to claim a name: it
-becomes a submodule under its parent, or it is in the void. Djinn's census
-reports a directory that looks like a repository and is not.
+Use `exec-nilf` and `exec-nilf-*` for new repository references. Existing
+checkouts can keep their `exec-nil-framework` directory names. The parent
+repository's `.gitmodules` records each component's mount. For example,
+`exec-nilf-compiler` mounts at `nilcompiler`, and `exec-nilf-check` mounts
+at `framework/nilcheck`. Use those paths in project manifests.
 
 ## Registered products
 

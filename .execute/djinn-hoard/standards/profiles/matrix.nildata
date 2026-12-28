@@ -11,19 +11,25 @@ object
   specFixture is "spec/language-spec.matrix"
   formatting is an object
     style is "blocky"
-    styleReason is "Matrix is met to look blocky: the code is a typeset block and columns align"
+    styleReason is "Aligned columns make related names, values and operators easy to scan."
     indent is "two-spaces"
-    tabs are "forbidden"
+    tabs is "forbidden"
+    wrapColumn is 100
+    wrapRecordInitializers is true
+    recordContinuationSpaces is 4
+    wrapGivePlus is true
     longParameterList is an object
       oneLineWhileFits is true
       wrapEachParameterOnOwnLine is true
       wrapIndent is "one-level"
       aligned is true
-      alignClause is "being"
+      alignClause is "as"
     end object
     columnsAlign is true
     columnTargets is an array
       item is "record-fields"
+      item is "record-initializer-being"
+      item is "give-plus-operators"
       item is "choice-variants"
       item is "consecutive-similar-statements"
     end array

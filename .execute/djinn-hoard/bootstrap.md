@@ -1,72 +1,166 @@
 # The workflow — from clone to managed project
 
-One sequence, start to finish. This is the thing that stops being explained.
+## Choose how to use the kit
 
-## Inspired by microservices
+For a new managed project, follow the clone and setup steps below.
+An existing checkout can use an external kit without copying the starter.
+See [existing projects](projects.md) for explicit recipes and indexed source
+packages or [CMake projects](cmake.md) for builds, CTest and source units.
+A CMake source unit can be packaged independently even when its parent
+provides the build graph.
 
-The whole layout follows one idea: **a large project is built out of
-individually managed units that together make the whole.** We exploit Git to do
-it. A unit is a repository. `source/` is where units are cloned on demand.
-The managed pipeline is what lets a tree of independently versioned units build
-as one thing.
+## Set up a managed starter
 
-This is the microservice insight pointed at *source layout* rather than at
-running services — inspired by it, not a copy of it. The consequence that
-matters: **a unit must be buildable alone.** If it only builds inside the
-parent tree, it is not a unit.
-
-## The sequence
-
-### 1. Clone `execute`
+### 1. Clone the starter
 
 ```sh
-git clone https://github.com/exec-software/execute exec-<project>-<area>
-cd exec-<project>-<area>
+git clone https://github.com/exec-software/exec.git exec-example
+cd exec-example
 ```
 
 The clone **becomes** the project. It already carries the license, the
 notices, the corp documentation, the prompts and the baseline ignore rules, so
 it is a conforming Execute repository before a line is written.
 
-### 2. Run the one script
+### 2. Verify the kit and name the project
+
+Use a trusted Linux checkout with Git, GNU coreutils, Python 3.9 or later,
+PyYAML available to `python3 -I`, and `libzstd.so.1` for Forge objects.
+The first Forge build also needs stable Rust 1.89 or later, Cargo, a C
+toolchain and access to the Cargo dependencies. The default build clones
+`exec-software/exec-forge` from GitHub using noninteractive Git access.
+Run these commands from the project root.
 
 ```sh
-./setup.sh
+./setup.sh --name example --install-hook
+.execute/djinn.an inspect
+.execute/djinn.an audit
 ```
 
-`setup.sh` is the only thing a fresh clone runs, and it does this in order:
+The kit ships with the managed directories and tool. Setup verifies the layout,
+reconciles existing copies of the hoard documents, and records the bootstrap.
+It replaces an unchanged starter manifest with the named project manifest.
+It preserves a customized manifest and refuses ambiguous projects. Omit
+`--name` to keep the current name.
 
-1. **Creates `.execute/`** and its areas. Directories are made in shell,
-   because a natively built NIL tool cannot create one.
-2. **Clones `exec-djinn` into `.execute/source/`**, along with any other source
-   the project needs. Source only — never a binary.
-3. **Builds into `.execute/void/`.** All build output, per build type.
-4. **Installs the final build of each tool into `.execute/runtime/`.** A build
-   that passed its gates. This is what actually runs.
-5. **Hands off.** When the tool is built, setup stops and tells you to continue
-   in **Djinn, at the root of `.execute/`**.
+By default, `./setup.sh` builds the pinned Forge release in
+`.execute/djinn-void/`, checks its version and a fresh repository, and
+installs it under `.execute/djinn-runtime/bin/`. Later runs reuse it
+after checking the release metadata and binary digest. The installer requires
+the exact public 0.2.0 commit, its complete Git tree and both pinned Cargo
+file digests. See [the release pin](adr/0008-forge-local-release.md).
+Setup initializes
+`.exec/` only when absent. It preserves existing history and stops if the
+Forge HEAD is missing, linked or points anywhere other than `heads/main`.
 
-Setup's job ends there on purpose. It is shell, it is the bootstrap, and the
-moment a real tool exists the real tool takes over. Shell that keeps going
-after its replacement is ready is shell that acquires a second implementation
-of everything.
+- `./setup.sh --offline` reuses a verified local installation.
+- `./setup.sh --offline --forge-source /path/to/exec-forge.git` can build
+  from a local Git mirror containing the exact public release commit. Cargo needs a
+  populated local cache. Without `--offline`, it can download dependencies.
+- `./setup.sh --without-forge` skips the Forge install and initialization.
+  You can still add `--install-hook` to protect Git commits.
 
-**If a step cannot be completed, setup reports a partial bootstrap, names the
-missing step, and exits non-zero.** It never prints "ready" and then points at
-a tool that does not exist — that specific failure happened in the prior
-template and cost a session.
+The optional `--install-hook` copies the reviewed Djinn scanner and its Forge
+object reader into `.git/hooks/`. Before each commit the hook checks both
+SHA-256 digests and runs `audit --staged` on the full Git index. Setup refuses
+custom hooks and configured `core.hooksPath`. After reviewing an update, rerun
+`./setup.sh --install-hook` to refresh the copies. See
+[private notes and scanning](secrets.md).
 
-### 3. Continue in Djinn
+### 3. Run managed NIL or Rust CI
+
+These steps apply to managed NIL and Rust checkouts. CMake uses its own
+`ci` workflow, and generic projects run their declared actions separately.
+Use a reviewed Djinn bundle with the matching providers.
 
 ```sh
-.execute/djinn
+.execute/djinn.an ci
 ```
 
-From here Djinn owns the project.
+To use a separate trusted copy of the starter, run its
+`.execute/djinn.an ci --project DIR` with the project's root directory.
+Agents, developers and CI runners can use the same command and exit status.
+When reviewing external contributions, run in an isolated environment without
+secrets or write access to the repository host. Compilers and tests run
+project code.
 
-## The new managed project wizard
+1. Djinn scans the working tree for credentials, checks configured integrity
+   and scans the complete Git index when the root is a Git checkout. A clean
+   working copy cannot mask a staged secret. CI always gates on credentials.
+2. It runs `inspect` on the selected project, then verifies that a single
+   `djinn.<name>.nildata` uses schema `djinn.project.v1` and agrees with the
+   root [version](versioning.md).
+3. It runs the language checks, tests and build below. A failing stage stops
+   the run and returns its exit code. CI never accepts integrity drift,
+   formats source, commits, tags or publishes a release.
 
-The first thing Djinn does on a fresh project. It:
+| Project | What to provide | What CI runs |
+| --- | --- | --- |
+| NIL | A current `NIL_SDK` with `nilbuild --locked`, compiler, interpreter, niltest and nilstd. Put `nil.project.nildata` in the root, `.execute/code/` or `code/`. | `check`, `test` and `build`, each with `--locked`. Include native tests in the entry source. |
+| Rust | A `rust` tag, root Cargo package with `Cargo.toml` and `Cargo.lock`, stable Rust, rustfmt, Clippy and Python 3 on Linux. | Verify the root package version, check formatting, deny Clippy warnings, check all targets, run ordinary tests and build across all workspace members. |
+
+Commit the NIL dependency lock next to the manifest when using packages.
+Resolve intentional dependency changes with a local `check` and review the
+lock diff before CI. Use a managed output directory such as
+`.execute/djinn-void/build` relative to a root NIL manifest so repeated runs
+do not treat build output as source. Rust output goes under
+`.execute/djinn-void/cargo-target/`. Locked builds can still download pinned
+packages if the cache is cold.
+
+Individual `check`, `test`, `build` and `run` commands remain available for
+development. For example, `.execute/djinn.an run -- first-argument` forwards
+the argument to the program. An initial clean scan may create a local
+integrity baseline. If a later scan flags intentional changes, review them
+before using `.execute/djinn.an audit --accept-integrity`.
+
+[Forge](https://github.com/exec-software/exec-forge) is a Rust example. Use
+the current starter's `ci --project DIR` with its checkout. Forge 0.2.0's
+bundled CLI predates this command. Its release qualification remains separate.
+To rebuild Djinn itself, run `.execute/djinn/code/scripts/build.sh` against
+a current SDK.
+
+## NIL Framework checkouts
+
+The public [NIL Framework](https://github.com/exec-software/exec-nilf)
+pins its components as Git submodules. Keep each mount at the commit
+recorded by the root. For example, the compiler lives at `nilcompiler`
+and the standard library at `nilstd`. A fresh clone needs the submodules
+before Djinn can inspect or build the root. From a sibling starter checkout
+with the [CMake prerequisites](cmake.md), run the following.
+
+```sh
+git clone --recurse-submodules https://github.com/exec-software/exec-nilf.git ../exec-nilf
+.execute/djinn.an package --project ../exec-nilf
+sh .execute/djinn/code/scripts/build.sh
+.execute/djinn.an inspect
+```
+
+For an existing clean clone, use `git -C ../exec-nilf submodule update --init --recursive`
+to populate the pinned mounts. The package command builds and stages the SDK.
+Run `ci` separately for the framework tests. A clean source scan is required
+before either command can configure CMake.
+
+For a reproducible selection, set `NIL_SDK` to a specific flat SDK directory.
+An explicit selection never falls back to an unrelated checkout. With no
+override, Djinn checks the project runtime, then sibling `exec-nilf` and
+`exec-nil-framework` directories. Within a checkout, it looks for the
+package matching `VERSION` under `.execute/djinn-void/packages/`, then a
+source build under `build/bin` or an installed `sdk/`. For example, version
+`1.0.0` produces `nilf-v1.0.0/`. The bundle build also accepts the uninstalled
+compiler in `.execute/djinn-void/cmake/bin` or `build/cmake/bin`.
+
+To install the optional support runtime, put
+[NIL Web](https://github.com/exec-software/exec-nilf-web) beside the
+framework and run `sh .execute/djinn/code/scripts/install-runtime.sh`.
+It copies a packaged SDK and the web sources. It also accepts the earlier
+`exec-nil-framework-web` directory name. Set `NILWEB` to choose another
+source checkout and `NIL_SDK` to choose another flat package. Keep runtime
+files and backups local.
+
+## Proposed managed project wizard
+
+The wizard is a design goal. The current bootstrap does not create remotes.
+The planned workflow follows.
 
 1. **Collects what it needs** — product, area, subsystem, licensing, public or
    private, which languages, which areas the project actually wants. Not every
@@ -75,11 +169,11 @@ The first thing Djinn does on a fresh project. It:
    anything is created, because a repository is renamed at a cost and a
    directory is not.
 3. **Installs the hoard** — standards, templates, canon schemas, baseline
-   ignores — from `djinn/hoard/` into the project.
+   ignores — from `.execute/djinn-hoard/` into the project.
 4. **Runs the graphs.** Builds the project graph, and generates the code graphs
    with **SpannerCG**.
-5. **Writes `canon/project.nildata`** — the declared form, which every later
-   check reads.
+5. **Writes `djinn.<name>.nildata`** with the project identity and build
+   settings.
 6. **Creates the repository.** **Private by default.** Public is a choice made
    explicitly, never a default and never a fallback.
 
