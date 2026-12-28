@@ -106,6 +106,10 @@ class HomeTests(unittest.TestCase):
         self.assertTrue(frame.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(int.from_bytes(frame[16:20], "big"), 1280)
         self.assertEqual(int.from_bytes(frame[20:24], "big"), 800)
+        self.invoke("--checks", "--once")
+        checks = output.read_bytes()
+        self.assertEqual(frame[:24], checks[:24])
+        self.assertNotEqual(frame, checks)
 
 
 if __name__ == "__main__":

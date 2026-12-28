@@ -29,6 +29,10 @@ pub fn record_at(ui: Home, i: i32) -> vec<text>
     return split(field(ui.rows, i), "\t")
 end fn
 
+pub fn showing_checks(ui: Home) -> bool
+    return field(record_at(ui, 0), 6) == "checks"
+end fn
+
 fn brief(s: text, limit: i32) -> text
     if s.len() <= limit then return s end if
     # Keep the right end of a path in view. Never split a UTF-8 continuation.
@@ -66,12 +70,23 @@ fn metric(p: Page, x: i32, title: text, count: text, warn: bool)
     label(p, x, 161, count, text_reading, ink)
 end fn
 
+fn panel_tab(p: Page, x: i32, title: text, active: bool)
+    let mut ink = role_ink
+    if active then
+        ink = role_accent
+        p.canvas = line(p.canvas, depth_surface, ink, x, 89, x + 48, 89, false)
+    end if
+    label(p, x, 55, title, text_label, ink)
+end fn
+
 fn header(p: Page, ui: Home, info: vec<text>)
     p.canvas = ring(p.canvas, depth_surface, role_ink, 48, 67, 24, true)
     p.canvas = ring(p.canvas, depth_surface, role_accent, 48, 67, 12, false)
     p.canvas = line(p.canvas, depth_surface, role_accent, 43, 74, 53, 60, false)
     label(p, 80, 40, "Djinn Home", text_reading, role_display)
-    label(p, 255, 56, "/    WORKSPACE REPORT", text_ambient, role_ink)
+    panel_tab(p, 257, "Projects", not showing_checks(ui))
+    panel_tab(p, 357, "Checks", showing_checks(ui))
+    label(p, 448, 58, "TAB", text_ambient, role_ink_dim)
     label(p, 594, 55, "LOCAL     " + field(info, 0), text_label, role_ink)
     button(p, 766, 42, 92, "Refresh   R", true)
     let mut theme = "Dark   T"
@@ -80,13 +95,23 @@ fn header(p: Page, ui: Home, info: vec<text>)
     rule(p, 34, 966, 112)
     let n = record_at(ui, 1)
     metric(p, 36, "PROJECTS", field(n, 0), false)
-    metric(p, 146, "CLEAN", field(n, 1), false)
-    metric(p, 252, "CHANGED", field(n, 2), false)
-    metric(p, 360, "NEED ATTENTION", field(n, 3), true)
-    metric(p, 496, "BEHIND ORIGIN", field(n, 7), false)
-    metric(p, 632, "STAGED", field(n, 4), false)
-    metric(p, 733, "UNSTAGED", field(n, 5), false)
-    metric(p, 854, "CONFLICT PATHS", field(n, 6), true)
+    if showing_checks(ui) then
+        metric(p, 146, "BUILD PASS", field(n, 1), false)
+        metric(p, 262, "CI PASS", field(n, 2), false)
+        metric(p, 360, "FAILED PROJECTS", field(n, 3), true)
+        metric(p, 493, "INDEX PASS", field(n, 4), false)
+        metric(p, 615, "FINDINGS", field(n, 5), true)
+        metric(p, 725, "VERSION ISSUES", field(n, 6), true)
+        metric(p, 866, "TAG AT HEAD", field(n, 7), false)
+    else
+        metric(p, 146, "CLEAN", field(n, 1), false)
+        metric(p, 252, "CHANGED", field(n, 2), false)
+        metric(p, 360, "NEED ATTENTION", field(n, 3), true)
+        metric(p, 496, "BEHIND ORIGIN", field(n, 7), false)
+        metric(p, 632, "STAGED", field(n, 4), false)
+        metric(p, 733, "UNSTAGED", field(n, 5), false)
+        metric(p, 854, "CONFLICT PATHS", field(n, 6), true)
+    end if
     rule(p, 34, 966, 238)
 end fn
 
@@ -99,15 +124,41 @@ fn tab(p: Page, x: i32, title: text, active: bool)
     label(p, x, 271, title, text_label, colour)
 end fn
 
+fn result_ink(status: text) -> i32
+    if status == "passed" then return role_ink end if
+    if status == "failed" or status == "incomplete" then return role_accent end if
+    return role_ink_dim
+end fn
+
+fn outcome(p: Page, x: i32, y: i32, status: text)
+    let mut short = status
+    if status == "none" then short = "—"
+    else if status == "passed" then short = "pass"
+    else if status == "failed" then short = "fail"
+    else if status == "incomplete" then short = "error"
+    else if status == "working" then short = "edits"
+    else if status == "unverified" then short = "prior" end if
+    label(p, x, y, short, text_label, result_ink(status))
+end fn
+
 fn projects(p: Page, ui: Home, info: vec<text>)
     let filter = field(info, 1)
     tab(p, 36, "All", filter == "all")
-    tab(p, 90, "Changed", filter == "changed")
+    let checks = showing_checks(ui)
+    if checks then tab(p, 90, "Failed", filter == "failed")
+    else tab(p, 90, "Changed", filter == "changed") end if
     tab(p, 177, "Attention", filter == "attention")
     button(p, 317, 261, 185, "/   " + brief(field(info, 2), 20), true)
     label(p, 49, 338, "PROJECT", text_ambient, role_ink_dim)
-    label(p, 246, 338, "BRANCH", text_ambient, role_ink_dim)
-    label(p, 409, 338, "STATE", text_ambient, role_ink_dim)
+    if checks then
+        label(p, 217, 338, "VERSION", text_ambient, role_ink_dim)
+        label(p, 322, 338, "BUILD", text_ambient, role_ink_dim)
+        label(p, 384, 338, "CI", text_ambient, role_ink_dim)
+        label(p, 444, 338, "INDEX", text_ambient, role_ink_dim)
+    else
+        label(p, 246, 338, "BRANCH", text_ambient, role_ink_dim)
+        label(p, 409, 338, "STATE", text_ambient, role_ink_dim)
+    end if
     let mut i: i32 = 0
     while i < 8
         let row = record_at(ui, 3 + i)
@@ -118,13 +169,27 @@ fn projects(p: Page, ui: Home, info: vec<text>)
                 p.canvas = corner_marks(p.canvas, depth_surface, role_accent, 34, y, 468, 52, 10)
                 ink = role_accent
             end if
-            let status = field(row, 3)
-            let mut colour = role_ink
-            if status == "clean" then colour = role_ink_dim
-            else if status != "changed" then colour = role_accent end if
-            label(p, 49, y + 12, brief(field(row, 1), 24), text_label, ink)
-            label(p, 246, y + 12, brief(field(row, 2), 19), text_label, role_ink)
-            label(p, 409, y + 12, status, text_label, colour)
+            if checks then
+                if field(row, 6) == "1" then
+                    label(p, 37, y + 12, "!", text_label, role_accent)
+                end if
+                let version = field(row, 2)
+                let mut tint = role_ink
+                if version == "invalid" or version == "mismatch" then tint = role_accent end if
+                label(p, 49, y + 12, brief(field(row, 1), 20), text_label, ink)
+                label(p, 217, y + 12, brief(version, 12), text_label, tint)
+                outcome(p, 322, y + 12, field(row, 3))
+                outcome(p, 384, y + 12, field(row, 4))
+                outcome(p, 444, y + 12, field(row, 5))
+            else
+                let status = field(row, 3)
+                let mut colour = role_ink
+                if status == "clean" then colour = role_ink_dim
+                else if status != "changed" then colour = role_accent end if
+                label(p, 49, y + 12, brief(field(row, 1), 24), text_label, ink)
+                label(p, 246, y + 12, brief(field(row, 2), 19), text_label, role_ink)
+                label(p, 409, y + 12, status, text_label, colour)
+            end if
         end if
         i = i + 1
     end while
@@ -191,6 +256,65 @@ fn detail(p: Page, ui: Home)
     label(p, 554, 895, hint, text_ambient, role_ink)
 end fn
 
+fn checks_detail(p: Page, ui: Home)
+    let d = record_at(ui, 2)
+    p.canvas = line(p.canvas, depth_surface, role_line, 527, 264, 527, 914, true)
+    let branch = brief(field(d, 2), 23) + "   /   " + field(d, 3)
+    if field(d, 4) != "empty" then
+        label(p, 554, 265, "LOCAL   /   " + field(d, 6) + "      " + branch, text_ambient, role_ink)
+    end if
+    label(p, 554, 296, brief(field(d, 0), 28), text_reading, role_display)
+    label(p, 554, 354, brief(field(d, 1), 60), text_label, role_ink)
+    if field(d, 4) == "empty" then return end if
+    let mut ink = role_ink
+    if field(d, 7) == "invalid" or field(d, 7) == "mismatch" then ink = role_accent end if
+    label(p, 554, 391, brief(field(d, 5), 17) + "   /   " + field(d, 7), text_label, ink)
+    label(p, 800, 391, "Tag   " + field(d, 8), text_label, role_ink)
+    label(p, 554, 427, "Latest check", text_ambient, role_ink)
+    outcome(p, 637, 422, field(d, 15))
+    label(p, 800, 427, "Worktree   " + field(d, 4), text_ambient, role_ink)
+    rule(p, 554, 966, 455)
+    label(p, 554, 487, "LOCAL RUNS      " + field(d, 9) + "  /  " + field(d, 10), text_ambient, role_ink)
+    if field(d, 10) == "0" then
+        label(p, 554, 570, "No local runs recorded.", text_label, role_ink)
+        label(p, 554, 607, "Choose an available action below to start.", text_label, role_ink_dim)
+    else
+        button(p, 794, 473, 76, "←   Prev", true)
+        button(p, 888, 473, 78, "→   Next", true)
+        label(p, 554, 540, "UTC", text_ambient, role_ink_dim)
+        label(p, 641, 540, "ACTION", text_ambient, role_ink_dim)
+        label(p, 701, 540, "RESULT", text_ambient, role_ink_dim)
+        label(p, 774, 540, "SCOPE", text_ambient, role_ink_dim)
+        label(p, 847, 540, "REVISION", text_ambient, role_ink_dim)
+        label(p, 911, 540, "DETAIL", text_ambient, role_ink_dim)
+        let mut i: i32 = 0
+        while i < 5
+            let row = record_at(ui, i + 11)
+            if field(row, 0) != "-" then
+                let y = 579 + 40 * i
+                label(p, 554, y, field(row, 0), text_ambient, role_ink)
+                label(p, 641, y, field(row, 1), text_ambient, role_ink)
+                label(p, 701, y, field(row, 2), text_ambient, result_ink(field(row, 2)))
+                label(p, 774, y, field(row, 3), text_ambient, role_ink)
+                label(p, 847, y, field(row, 4), text_ambient, role_ink)
+                label(p, 911, y, brief(field(row, 5), 9), text_ambient, role_ink)
+            end if
+            i = i + 1
+        end while
+    end if
+    rule(p, 554, 966, 790)
+    button(p, 554, 822, 88, "Check   K", field(d, 11) == "1")
+    button(p, 655, 822, 89, "Build   B", field(d, 12) == "1")
+    button(p, 760, 822, 78, "CI   I", field(d, 13) == "1")
+    button(p, 852, 822, 114, "Scan index   A", field(d, 14) == "1")
+    let mut hint = "Run totals count only results on the current, clean revision."
+    if field(d, 11) != "1" then hint = "Check the project manifest and version to enable runs." end if
+    if field(d, 6) == "cmake-unit" then hint = "Run project checks from the shared CMake parent." end if
+    if field(d, 16) == "1" then hint = "!   A run with local edits failed or was incomplete. Review its scope above." end if
+    if field(d, 14) != "1" then hint = "Review the checkout in Projects before running actions." end if
+    label(p, 554, 895, hint, text_ambient, role_ink)
+end fn
+
 fn prompt(p: Page, ui: Home)
     let d = record_at(ui, 2)
     p.canvas = fill(p.canvas, depth_surface, role_field, 100, 330, 800, 340)
@@ -203,6 +327,12 @@ fn prompt(p: Page, ui: Home)
     else if ui.mode == "sync" then
         heading = "Update from origin?"
         caption = "Fetch and fast-forward " + brief(field(d, 2), 40) + " if possible."
+    else if ui.mode == "audit" then
+        heading = "Scan the Git index?"
+        caption = "Check all indexed files. Home records the count and status only."
+    else if ui.mode != "search" then
+        heading = "Run djinn " + ui.mode + "?"
+        caption = "This can execute project code and write files. Continue only for a trusted checkout."
     end if
     label(p, 133, 361, heading, text_reading, role_display)
     label(p, 133, 429, caption, text_label, role_ink)
@@ -249,10 +379,15 @@ pub fn paint(output: i64, ui: Home) -> text
     let info = record_at(ui, 0)
     header(p, ui, info)
     projects(p, ui, info)
-    detail(p, ui)
+    if showing_checks(ui) then checks_detail(p, ui)
+    else detail(p, ui) end if
     rule(p, 34, 966, 941)
     let mut footer = field(info, 5)
-    if footer == " " then footer = "↑ ↓   Project        ← →   Change        /   Search        R   Refresh        T   Theme        Q   Quit" end if
+    if footer == " " then
+        let mut target = "Change"
+        if showing_checks(ui) then target = "Run history" end if
+        footer = "Tab   Switch view       ↑ ↓   Project       ← →   " + target + "       /   Search       R   Refresh       T   Theme       Q   Quit"
+    end if
     if ui.busy then footer = "Working…   Waiting for Djinn to refresh the report." end if
     label(p, 35, 957, footer, text_label, role_ink)
     if ui.mode != "" then prompt(p, ui) end if

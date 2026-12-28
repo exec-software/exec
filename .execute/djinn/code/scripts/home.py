@@ -11,6 +11,8 @@ import sys
 import tempfile
 import time
 
+from home_checks import checks, describe_checks, event_fields, selected_run, tag_label
+from home_runs import ACTIONS
 from home_projects import attention, diverged, perform, report
 from home_setup import prepare
 
@@ -25,8 +27,9 @@ def line(*fields):
 
 def public_data(snapshot):
     # The comparison of index identities belongs to the controller alone.
-    return {"schema": "djinn.home.v1", "summary": snapshot["summary"],
-            "projects": [{k: v for k, v in row.items() if k != "index"}
+    schema = "djinn.home.checks.v1" if "checks" in snapshot["summary"] else "djinn.home.v1"
+    return {"schema": schema, "summary": snapshot["summary"],
+            "projects": [{k: v for k, v in row.items() if k not in ("index", "_manifest")}
                          for row in snapshot["projects"]]}
 
 
@@ -64,10 +67,11 @@ def describe(snapshot):
 class Workspace:
     """Only row indices cross back from the window. Paths stay in the audited snapshot."""
 
-    def __init__(self, tool, workspaces, projects):
+    def __init__(self, tool, workspaces, projects, show_checks=False):
         self.tool = tool
         self.workspaces = workspaces
         self.projects = projects
+        self.show_checks = show_checks
         self.filter = "all"
         self.query = ""
         self.notice = ""
@@ -75,14 +79,22 @@ class Workspace:
 
     def refresh(self, root=None):
         self.snapshot = report(self.tool, self.workspaces, self.projects)
+        if self.show_checks:
+            checks(self.tool, self.snapshot)
         self.updated = datetime.now().strftime("%H:%M:%S")
         self.select(root)
 
     def select(self, root=None):
-        self.matches = [p for p in self.snapshot["projects"]
-                        if (self.filter == "all" or p["state"] == self.filter or
-                            (self.filter == "attention" and attention(p)))
-                        and self.query.casefold() in p["root"].casefold()]
+        def matches(row):
+            if self.query.casefold() not in row["root"].casefold():
+                return False
+            if self.filter == "all":
+                return True
+            if self.show_checks:
+                return row["checks"][self.filter]
+            return attention(row) if self.filter == "attention" else row["state"] == self.filter
+
+        self.matches = [p for p in self.snapshot["projects"] if matches(p)]
         self.index = next((i for i, p in enumerate(self.matches) if p["root"] == root), 0)
         self.file = 0
 
@@ -96,13 +108,24 @@ class Workspace:
         self.notice = ""
         if verb == "refresh":
             self.refresh(root)
-        elif verb == "filter" and value in ("all", "changed", "attention"):
+        elif verb == "panel":
+            self.show_checks = not self.show_checks
+            self.filter = "all"
+            self.refresh(root)
+        elif verb == "filter" and value in ("all", "failed" if self.show_checks else "changed", "attention"):
             self.filter = value
             self.select(root)
         elif verb == "search":
             self.query = value.strip()
             self.select(root)
-        elif row and verb in ("project", "file"):
+        elif self.show_checks and row and verb in ACTIONS:
+            _, self.notice = selected_run(self.tool, row, verb)
+            self.refresh(root)
+        elif self.show_checks and row and verb == "history" and value in ("+", "-"):
+            pages = (len(row["checks"]["history"]) + 4) // 5
+            if pages:
+                self.file = ((self.file // 5 + (1 if value == "+" else -1)) % pages) * 5
+        elif row and (verb == "project" or (verb == "file" and not self.show_checks)):
             project = verb == "project"
             size, old, count = ((8, self.index, len(self.matches)) if project else
                                 (5, self.file, len(row["changes"])))
@@ -120,7 +143,7 @@ class Workspace:
                 self.index, self.file = index, 0
             else:
                 self.file = index
-        elif row and verb in ("stage", "unstage", "commit", "sync"):
+        elif not self.show_checks and row and verb in ("stage", "unstage", "commit", "sync"):
             path = row["changes"][self.file]["path"] if row["changes"] else ""
             ok, self.notice = perform(self.tool, row, verb, message=value, path=path)
             self.refresh(root)
@@ -128,12 +151,52 @@ class Workspace:
                 self.file = next((i for i, change in enumerate(self.current["changes"])
                                   if change["path"] == path), 0)
 
+    def checks_view(self, header, totals):
+        # Both panels use eight projects and five detail rows. The panel name
+        # determines the type of record, and only this panel can request runs.
+        row = self.current
+        projects = self.matches
+        top = line(*(totals[k] for k in ("total", "build", "ci", "failed", "audit",
+                                         "findings", "versionIssues", "tagged")))
+        if row:
+            info = row["checks"]
+            identity = info["release"]
+            runs = info["history"]
+            detail = line(row["name"], row["root"] or "Details withheld", row["branch"] or "—",
+                          row["revision"][:10] or "—", row["state"], identity["version"] or "—",
+                          identity["driver"] or "—", identity["state"], tag_label(identity),
+                          self.file + 1 if runs else 0, len(runs),
+                          *(int(action in info["actions"]) for action in ACTIONS),
+                          info["latest"]["check"], int(info["workingAlert"]))
+        else:
+            detail = line("No matching projects", "Change the filter or clear your search.", "—", "—", "empty")
+            runs = []
+        lines = [header, top, detail]
+        start = self.index // 8 * 8
+        for i in range(start, start + 8):
+            if i >= len(projects):
+                lines.append("-")
+                continue
+            item = projects[i]
+            info = item["checks"]
+            identity = info["release"]
+            version = identity["version"] if identity["state"] == "matched" else identity["state"]
+            lines.append(line(int(i == self.index), item["name"], version,
+                              *(info["latest"][a] for a in ("build", "ci", "audit")),
+                              int(info["workingAlert"])))
+        for i in range(self.file, self.file + 5):
+            lines.append(line(*event_fields(runs[i])) if i < len(runs) else "-")
+        return "\n".join(lines)
+
     def view(self):
         # Fixed, bounded pages. Sanitizing fields before framing keeps control
         # characters in a filename from shifting a row or selecting another path.
         tally = self.snapshot["summary"]
         header = line(self.updated, self.filter, self.query or "Find project",
-                      self.index + 1 if self.matches else 0, len(self.matches), self.notice or " ")
+                      self.index + 1 if self.matches else 0, len(self.matches), self.notice or " ",
+                      "checks" if self.show_checks else "projects")
+        if self.show_checks:
+            return self.checks_view(header, tally["checks"])
         totals = line(tally["total"], tally["clean"], tally["changed"], tally["attention"],
                       tally["staged"], tally["unstaged"], tally["conflicts"], tally["behind"])
         row = self.current
@@ -190,11 +253,19 @@ def desktop(kit, args, tool):
     if not all(path.is_file() and path.resolve() == path for path in (binary, provider)):
         raise ValueError("Run djinn home --setup --lambda DIR --display DIR and djinn build --home. "
                          "Use djinn home --report for a local report without a window.")
+    try:
+        probe = subprocess.run([binary, "--memory-mode=safe", "--", "--protocol"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, timeout=5)
+        if probe.returncode or probe.stdout.strip() != b"djinn.home.display.v2":
+            raise ValueError("Rebuild this version of the window with djinn build --home.")
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("The Djinn Home window did not respond to the version check.") from error
     # A fresh private directory is the entire channel. The UI issues at most
     # one request before consuming the next view. No socket or long-lived log.
     with tempfile.TemporaryDirectory(prefix="djinn-home-", dir="/tmp") as scratch:
         folder = Path(scratch)
-        workspace = Workspace(tool, args.workspace, args.project)
+        workspace = Workspace(tool, args.workspace, args.project, args.checks)
         send_view(folder, workspace)
         argv = [binary, "--memory-mode=safe", "--", provider, folder]
         if args.once:
@@ -224,7 +295,11 @@ def main(tool):
                         help="include immediate Git children, repeatable")
     parser.add_argument("--project", metavar="DIR", action="append", default=[], type=Path,
                         help="include a single checkout, repeatable")
+    parser.add_argument("--checks", action="store_true",
+                        help="show local run history, index scan and release status")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--run", choices=ACTIONS,
+                      help="run one action on one explicit --project (audit scans the index)")
     mode.add_argument("--report", action="store_true", help="print the workspace report")
     mode.add_argument("--json", action="store_true", help="print the machine-readable report")
     mode.add_argument("--once", action="store_true", help="present one Lambda frame and close")
@@ -234,13 +309,23 @@ def main(tool):
     args = parser.parse_args()
     kit = tool.parents[1]
     if args.setup:
-        if args.project or args.workspace or not (args.surface and args.display):
+        if args.checks or args.project or args.workspace or not (args.surface and args.display):
             parser.error("setup requires --lambda DIR --display DIR and no projects")
         prepare(kit, args.surface.absolute(), args.display.absolute())
         print("Local inputs ready. Run ./djinn build --home in the starter.")
         return 0
     if args.surface or args.display:
         parser.error("--lambda and --display are setup options")
+    if args.run:
+        if args.checks or args.workspace or len(args.project) != 1:
+            parser.error("--run requires exactly one --project DIR")
+        snapshot = checks(tool, report(tool, [], args.project))
+        rows = snapshot["projects"]
+        if len(rows) != 1 or Path(os.path.abspath(args.project[0])) != Path(rows[0]["root"]):
+            parser.error("--run requires a Git checkout root")
+        code, message = selected_run(tool, rows[0], args.run)
+        print(message)
+        return code
     if not args.project and not args.workspace:
         default = os.environ.get("DJINN_HOME_WORKSPACE")
         if default:
@@ -249,8 +334,12 @@ def main(tool):
             args.project.append(Path.cwd())
     if args.report or args.json:
         snapshot = report(tool, args.workspace, args.project)
+        if args.checks:
+            checks(tool, snapshot)
         if args.json:
             print(json.dumps(public_data(snapshot), ensure_ascii=True))
+        elif args.checks:
+            describe_checks(snapshot)
         else:
             describe(snapshot)
         tally = snapshot["summary"]

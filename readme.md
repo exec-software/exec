@@ -90,8 +90,11 @@ and the last known state of each branch relative to origin. Use `--json` for
 automation. Include individual checkouts with `--project DIR`.
 
 [Djinn Home](docs/home.md) also has an optional Lambda window for searching
-projects, staging files, checking in and updating. It runs locally on Linux.
-The previous web dashboard is deprecated.
+projects, staging files, checking in and updating. Press **Tab** for local
+build and CI history, index scan results, versions and tags. Run a selected
+action after confirmation. For the same overview without a window, use
+`./djinn home --workspace /work --checks --report`. The previous web
+dashboard is deprecated.
 
 ## Build Djinn from source
 

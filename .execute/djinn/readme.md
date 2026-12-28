@@ -36,7 +36,8 @@ for suite in .execute/djinn/code/scripts/test_*.py; do
 done
 ```
 
-Run `./djinn home --report` for local project status. Prepare the optional
+Run `./djinn home --report` for local project status or add `--checks` for
+run history, index scan summaries and versions. Prepare the optional
 [Lambda desktop](../../docs/home.md) and run `./djinn build --home`.
 The deprecated web dashboard still builds with `./djinn build --dashboard` and NIL Web.
 See [building the starter tools](../../docs/bootstrap.md#build-the-starter-tools)
