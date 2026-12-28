@@ -87,13 +87,15 @@ SDK with the file, text, process and markup functions checked by the
 SDK root or a built framework source tree.
 
 ```sh
-export NIL_SDK=/path/to/exec-nil-framework/sdk
+export NIL_SDK=/path/to/exec-nilf/sdk
 sh .execute/djinn/code/scripts/build.sh
 .execute/djinn.an version
 .execute/djinn.an inspect
 ```
 
-The script replaces `.execute/djinn.an` with the new bundle. The
+The script replaces `.execute/djinn.an` with the new bundle. For the split
+framework, see [building the SDK from its pinned components](docs/bootstrap.md#nil-framework-checkouts).
+Djinn can find a sibling `exec-nilf` checkout automatically. The
 [project charter](docs/charter.md) and [roadmap](docs/roadmap.md) describe
 the wider build, test and release workflow and its implementation status.
 

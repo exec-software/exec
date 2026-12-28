@@ -9,7 +9,7 @@ object
     item is ".hvb"
   end array
   encoding is "binary"
-  wireTable is "exec-nil-framework/nilcompiler/src/hive_opcodes.def"
+  wireTable is "exec-nilf/nilcompiler/src/hive_opcodes.def"
   offsets is "zero-based half-open byte ranges"
   copyright is "program string"
 end object

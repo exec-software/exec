@@ -176,7 +176,7 @@ local-vault-directory receives path as text returns boolean begin paragraph
     variable current is absolute-path
     repeat while current does not equal ""
         variable git-dir is combine with part1 being current, part2 being ".git"
-        when (directory-exists with path being git-dir) or (exists with path being git-dir) or (directory-exists with path being (exec-path with root being current)) then
+        when (nil.std.io::directory_exists with path being git-dir) or (exists with path being git-dir) or (nil.std.io::directory_exists with path being (exec-path with root being current)) then
             give no
         end when
         variable up is parent with path being current

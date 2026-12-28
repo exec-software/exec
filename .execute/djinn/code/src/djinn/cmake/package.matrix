@@ -83,7 +83,7 @@ public cmake-selected receives command as text returns boolean begin paragraph
                 when (has-driver with (combine with folder, name)) then give yes end when
             end when
         end repeat
-        when selected or has-canon or (directory-exists with path being (exec-path with root being folder)) then
+        when selected or has-canon or (nil.std.io::directory_exists with path being (exec-path with root being folder)) then
             give (exists with path being (combine with folder, "CMakeLists.txt"))
         end when
         value above is parent with path being folder

@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 KIT = HERE.parents[3]
 DJINN = KIT / ".execute/djinn.an"
-SDK = Path(os.environ.get("NIL_SDK") or KIT.parent / "exec-nil-framework").resolve()
+SDK = runpy.run_path(str(HERE / "sdk_fixture.py"))["fixture_sdk"]()
 NILBUILD = (SDK / "build/bin" if (SDK / "build/bin").is_dir() else SDK) / "nilbuild"
 CANON = """nildata 1
 object
@@ -120,7 +121,19 @@ class LockedNilPackages(unittest.TestCase):
             self.assertEqual(result.returncode, 0, output[:1500])
             self.assertIn("1 passed", output)
             self.assertEqual(stages, ["djinn ci: nil " + step for step in ("check", "test", "build")])
-            self.assertTrue((self.root / "build/sample.nil").is_file())
+            # The split SDK defaults to a bundled VM program. Older SDKs
+            # report a loose module. Check the exact artifact nilbuild announced.
+            program = self.root / "build" / ("sample.exe" if os.name == "nt" else "sample")
+            module = self.root / "build/sample.nil"
+            announced = [path for path in (program, module) if str(path) in output.splitlines()]
+            self.assertEqual(len(announced), 1, output[:1500])
+            artifact, = announced
+            self.assertTrue(artifact.is_file())
+            self.assertGreater(artifact.stat().st_size, 0)
+            if artifact == program:
+                self.assertTrue(os.access(program, os.X_OK))
+                subprocess.run([program], env=self.env, cwd=self.home, check=True,
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         else:
             self.assertNotEqual(result.returncode, 0, output[:1500])
             self.assertIn("nilbuild fetch", output)

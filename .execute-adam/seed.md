@@ -33,12 +33,12 @@ and source packages.
 ## Naming — the cascading scheme
 
 ```
-exec-<project>-<area>-<subsystem>
+exec-<project>[-<area>[-<subsystem>]]
 ```
 
-Enforced, not suggested. `exec-nil-framework-web-runtime` is well formed.
-`exec-webthing` is not. See `docs/naming.md` for the full grammar, the
-registered projects and areas, and how the check runs.
+NIL Framework uses `exec-nilf` for the root and names such as
+`exec-nilf-runtime-freestanding` for units. See `docs/naming.md` for the
+full grammar, the registered projects and areas, and how the check runs.
 
 Some existing projects use a closed category list for the area component.
 Reconciliation with the general naming scheme remains open.
@@ -101,7 +101,7 @@ directly or treat compressed objects as private. See `docs/vcs.md`.
 
 Beyond the scaffold: **ADR 0002 is decided and the Goblin front end is built
 and passing** — lexer, parser, tagged AST and canonical rendering, in
-`exec-nil-framework/goblin`, 86 checks, verified by running the tool on real
+`exec-nilf/goblin`, 86 checks, verified by running the tool on real
 files rather than by reading it. There is no evaluator, so nothing executes
 yet. The dashboard follows the Goblin evaluator.
 

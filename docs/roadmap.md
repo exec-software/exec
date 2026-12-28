@@ -29,15 +29,15 @@ Last updated 2026-12-27.
 | Binary Hivemind source integrity | The installed Djinn passed `.execute/djinn/code/scripts/test_hivemind_audit.py`. It hashes raw bytes, detects a one-byte change and keeps the line-based scanner on text files. |
 | ADR 0002 — Goblin keeps Canticle's surface | `docs/adr/0002-goblin-keeps-canticles-surface.md` |
 | ADR 0005 — the warehouse root key lives in the vault, wrapped by a passphrase | `docs/adr/0005-the-warehouse-root-key-lives-in-the-vault.md`; unblocks the warehouse/seal/vault build-out |
-| **Goblin front end** — lexer, parser, tagged AST, canonical rendering | `exec-nil-framework/goblin`, 86 checks pass, tool runs on real files |
+| **Goblin front end** — lexer, parser, tagged AST, canonical rendering | `exec-nilf/goblin`, 86 checks pass, tool runs on real files |
 | Goblin's standard and profile | See the [language guide](../.execute/djinn-hoard/standards/languages/goblin.md) and [profile](../.execute/djinn-hoard/standards/profiles/goblin.nildata). |
 | **Fixed: the project canon did not parse** | `in-source-debug` -> `inSourceDebug`; `nil.std.nildata::loads` now accepts it |
 | **`djinn doc`** — versioned documentation site and API reference | built and run: 9 doc pages, 16 modules, 147 declarations; `doc-manifest.nildata` parses; rerun digest identical |
 
 ### Goblin, in detail
 
-The Matrix front end in `exec-nil-framework/goblin/` keeps the shell parser
-outside the privileged core.
+The Matrix front end in the `exec-nilf-goblin` unit keeps the shell parser
+outside the privileged core. The framework mounts it at `exec-nilf/goblin/`.
 
 - **Lexer** — tokens, escapes, `\u{...}` with surrogate and range refusal,
   `b"..."` byte strings, `snake_case` enforcement, CRLF normalisation,

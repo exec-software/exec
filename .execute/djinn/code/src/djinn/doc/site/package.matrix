@@ -56,7 +56,7 @@ end paragraph
 
 public ensure-directory receives path as text,
                                  mutable errors as array of text returns boolean begin paragraph
-    when directory-exists with path being path then
+    when nil.std.io::directory_exists with path being path then
         give yes
     end when
     value made is create-directory-all with path being path

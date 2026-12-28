@@ -41,7 +41,7 @@ def fake_sdk(root, tree=False):
         "begin_raw", "read_available", "end_raw", "full_match", "read_verified_rooted_snapshot",
     )
     (library / "prelude.ny").write_text("".join(f"pub fn {api}()\n" for api in apis))
-    for name, code in (("nilbuild", DRIVER), ("nilcompiler", COMPILER)):
+    for name, code in (("nilbuild", DRIVER), ("nilcompiler", COMPILER), ("nilinterpreter", DRIVER)):
         if tree:
             (root / name).mkdir()  # Real source trees have these directories.
         (tools / name).write_text(code)
@@ -132,6 +132,58 @@ class NilDispatchTests(unittest.TestCase):
         self.assertEqual(self.calls(), [
             [verb, "--project", str(self.manifest), "--sdk", str(sdk)] for verb in ("test", "check")
         ])
+
+    def test_new_and_legacy_siblings_choose_the_matching_package_then_source_or_sdk(self):
+        legacy = fake_sdk(self.folder / "exec-nil-framework", tree=True)
+        self.command("check")
+        framework = self.folder / "exec-nilf"
+        installed = fake_sdk(framework / "sdk")
+        self.command("check")
+        packages = framework / ".execute/djinn-void/packages"
+        current = fake_sdk(packages / "nilf-v2.1.0")
+        fake_sdk(packages / "nilf-v3.0.0")
+        (framework / "VERSION").write_text("2.1.0\n")
+        self.command("check")
+        self.env["NIL_SDK"] = str(framework)
+        self.command("check")
+        (framework / "VERSION").write_text("2.1.1\n")
+        self.command("check")
+        self.env["NIL_SDK"] = str(self.folder / "missing")
+        self.command("check", expected=1)
+        self.assertEqual([call[-1] for call in self.calls()],
+                         list(map(str, (legacy, installed, current, current, installed))))
+
+    def test_bootstrap_uses_split_package_and_supports_uninstalled_cmake_builds(self):
+        script = self.code / "scripts/build.sh"
+        script.parent.mkdir()
+        shutil.copyfile(SCRIPTS / "build.sh", script)
+        framework = self.folder / "exec-nilf"
+        build = fake_sdk(framework, tree=True)
+        package = fake_sdk(framework / ".execute/djinn-void/packages/nilf-v2.1.0")
+        (framework / "VERSION").write_text("2.1.0\n")
+        fake_sdk(self.folder / "exec-nil-framework", tree=True)
+
+        def expect(compiler):
+            run = subprocess.run(["sh", script], cwd=self.folder, env=self.env,
+                                 text=True, capture_output=True, check=True)
+            self.assertIn(f"({compiler})", run.stdout)
+
+        expect(package / "nilcompiler")
+        (package / "nilinterpreter").chmod(0o600)
+        expect(build / "build/bin/nilcompiler")
+        (package / "nilinterpreter").chmod(0o700)
+        (framework / "VERSION").write_text("2.1.1\n")
+        expect(build / "build/bin/nilcompiler")
+        previous = build / "build/bin"
+        for location in (".execute/djinn-void/cmake/bin", "build/cmake/bin"):
+            tools = build / location
+            tools.parent.mkdir(parents=True, exist_ok=True)
+            previous.rename(tools)
+            expect(tools / "nilcompiler")
+            previous = tools
+        (previous / "nilinterpreter").unlink()
+        installed = fake_sdk(framework / "sdk")
+        expect(installed / "nilcompiler")
 
     def test_invalid_selection_or_usage_never_invokes_the_driver(self):
         fake_sdk(self.execute / "djinn-runtime/nil-sdk")

@@ -35,6 +35,8 @@ class RuntimeInstallerTests(unittest.TestCase):
         (self.web / "src/nilweb/source").write_text("first")
         self.installed = self.runtime / "nil-web/src/nilweb/source"
         self.receipt = self.runtime / "installed.nildata"
+        self.framework = self.workspace / "exec-nilf"
+        self.packages = self.framework / ".execute/djinn-void/packages"
 
     def install(self, *, ok=True, **options):
         result = subprocess.run([self.script], cwd=self.workspace, stdin=subprocess.DEVNULL,
@@ -57,6 +59,66 @@ class RuntimeInstallerTests(unittest.TestCase):
         backup, = self.void.iterdir()
         self.assertEqual((backup / self.installed.relative_to(self.runtime)).read_text(), "first")
         self.assertTrue((backup / "installed.nildata").is_file())
+
+    def test_split_package_and_web_take_precedence_and_allow_explicit_overrides(self):
+        package = self.packages / "nilf-v2.3.4"
+        shutil.copytree(self.sdk, package)
+        (package / "marker").write_text("Djinn")
+        (self.framework / "VERSION").write_text("2.3.4\n")
+        shutil.copytree(self.sdk, self.packages / "nilf-v2.4.0")
+        shutil.copytree(self.sdk, self.framework / "sdk")
+        web = self.workspace / "exec-nilf-web"
+        shutil.copytree(self.web, web)
+        (web / "src/nilweb/source").write_text("split web")
+        self.install()
+        marker = self.runtime / "nil-sdk/bin/marker"
+        self.assertEqual(marker.read_text(), "Djinn")
+        self.assertEqual(self.installed.read_text(), "split web")
+        receipt = self.receipt.read_text()
+        self.assertIn('id is "nilf-v2.3.4"', receipt)
+        self.assertIn('origin is "exec-nilf"', receipt)
+        self.assertIn('origin is "exec-nilf-web"', receipt)
+        self.install(NIL_SDK=self.sdk, NILWEB=self.web)
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.installed.read_text(), "first")
+        self.assertIn('origin is "NIL_SDK"', self.receipt.read_text())
+        self.assertIn('origin is "NILWEB"', self.receipt.read_text())
+
+    def test_flat_sdk_and_managed_generation_precede_newer_store_entries(self):
+        versions = self.framework / ".sdk.store/versions"
+        for generation in ("chosen", "newer"):
+            shutil.copytree(self.sdk, versions / generation)
+        os.utime(versions / "chosen", (1, 1))
+        current = self.framework / "sdk"
+        shutil.copytree(self.sdk, current)
+        self.install()
+        self.assertIn('id is "sdk"', self.receipt.read_text())
+        self.assertIn('origin is "exec-nil-framework-web"', self.receipt.read_text())
+        shutil.rmtree(current)
+        current.symlink_to(".sdk.store/versions/chosen")
+        self.install()
+        self.assertIn('id is "chosen"', self.receipt.read_text())
+        current.unlink()
+        self.install()
+        self.assertIn('id is "newer"', self.receipt.read_text())
+
+    def test_discovery_ignores_external_links_and_rejects_linked_package_contents(self):
+        self.packages.mkdir(parents=True)
+        (self.framework / "VERSION").write_text("2.0.0\n")
+        (self.packages / "nilf-v2.0.0").symlink_to(self.sdk)
+        (self.framework / "sdk").symlink_to(self.sdk)
+        (self.workspace / "exec-nilf-web").symlink_to(self.web)
+        self.install()
+        receipt = self.receipt.read_bytes()
+        self.assertIn(b'origin is "exec-nil-framework"', receipt)
+        self.assertIn(b'origin is "exec-nil-framework-web"', receipt)
+        (self.framework / "VERSION").write_text("3.0.0\n")
+        package = self.packages / "nilf-v3.0.0"
+        shutil.copytree(self.sdk, package)
+        (package / "link").symlink_to(self.sdk)
+        self.install(ok=False)
+        self.assertEqual(self.receipt.read_bytes(), receipt)
+        self.assertEqual(list(self.void.iterdir()), [])
 
     def test_explicit_invalid_sources_do_not_fall_back_or_change_anything(self):
         self.install()

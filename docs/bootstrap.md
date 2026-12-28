@@ -119,6 +119,44 @@ bundled CLI predates this command. Its release qualification remains separate.
 To rebuild Djinn itself, run `.execute/djinn/code/scripts/build.sh` against
 a current SDK.
 
+## NIL Framework checkouts
+
+The public [NIL Framework](https://github.com/exec-software/exec-nilf)
+pins its components as Git submodules. Keep each mount at the commit
+recorded by the root. For example, the compiler lives at `nilcompiler`
+and the standard library at `nilstd`. A fresh clone needs the submodules
+before Djinn can inspect or build the root. From a sibling starter checkout
+with the [CMake prerequisites](cmake.md), run the following.
+
+```sh
+git clone --recurse-submodules https://github.com/exec-software/exec-nilf.git ../exec-nilf
+.execute/djinn.an package --project ../exec-nilf
+sh .execute/djinn/code/scripts/build.sh
+.execute/djinn.an inspect
+```
+
+For an existing clean clone, use `git -C ../exec-nilf submodule update --init --recursive`
+to populate the pinned mounts. The package command builds and stages the SDK.
+Run `ci` separately for the framework tests. A clean source scan is required
+before either command can configure CMake.
+
+For a reproducible selection, set `NIL_SDK` to a specific flat SDK directory.
+An explicit selection never falls back to an unrelated checkout. With no
+override, Djinn checks the project runtime, then sibling `exec-nilf` and
+`exec-nil-framework` directories. Within a checkout, it looks for the
+package matching `VERSION` under `.execute/djinn-void/packages/`, then a
+source build under `build/bin` or an installed `sdk/`. For example, version
+`1.0.0` produces `nilf-v1.0.0/`. The bundle build also accepts the uninstalled
+compiler in `.execute/djinn-void/cmake/bin` or `build/cmake/bin`.
+
+To install the optional support runtime, put
+[NIL Web](https://github.com/exec-software/exec-nilf-web) beside the
+framework and run `sh .execute/djinn/code/scripts/install-runtime.sh`.
+It copies a packaged SDK and the web sources. It also accepts the earlier
+`exec-nil-framework-web` directory name. Set `NILWEB` to choose another
+source checkout and `NIL_SDK` to choose another flat package. Keep runtime
+files and backups local.
+
 ## Proposed managed project wizard
 
 The wizard is a design goal. The current bootstrap does not create remotes.

@@ -26,7 +26,8 @@ repository and version, then checks, tests and builds the application.
 See [bootstrap](../../docs/bootstrap.md) for the NIL and Rust requirements
 and optional Git hook. For a single stage, use `check`, `test`, `build` or
 `run`. To rebuild the installed Djinn bundle, set `NIL_SDK`
-to a compatible SDK or NIL Framework checkout, then run the following.
+to a compatible SDK or built [NIL Framework checkout](../../docs/bootstrap.md#nil-framework-checkouts),
+then run the following.
 
 ```sh
 .execute/djinn/code/scripts/build.sh

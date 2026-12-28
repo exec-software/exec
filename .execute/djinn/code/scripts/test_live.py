@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import select
 import signal
 import socket
@@ -17,8 +18,7 @@ from zipfile import ZipFile
 
 KIT = Path(__file__).resolve().parents[4]
 DJINN = KIT / ".execute/djinn.an"
-DEFAULT_SDK = KIT.parent / "exec-nil-framework"
-SDK = Path(os.environ.get("NIL_SDK") or DEFAULT_SDK).resolve()
+SDK = runpy.run_path(str(Path(__file__).with_name("sdk_fixture.py")))["fixture_sdk"]()
 BIN = SDK / "build/bin" if (SDK / "build/bin").is_dir() else SDK
 STD = SDK / "nilstd/src" if (SDK / "nilstd/src").is_dir() else SDK / "nilstd"
 

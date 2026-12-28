@@ -3,9 +3,9 @@
 #
 #   ./scripts/install-runtime.sh
 #   NIL_SDK=/path/to/sdk NILWEB=/path/to/nil-web ./scripts/install-runtime.sh
-# Without overrides, look beside the kit for exec-nil-framework's packaged
-# SDK versions and exec-nil-framework-web. A refresh preserves the previous
-# managed installation under djinn-void for recovery.
+# Look beside the kit for exec-nilf and exec-nilf-web, with the former
+# checkout names as fallbacks. A refresh preserves the previous managed
+# installation under djinn-void for recovery.
 #
 # layout.md: "Support tools are cloned into the void, built, and installed
 # here."  This is the install half.  What lands in djinn-runtime/ is an
@@ -16,10 +16,8 @@
 # nilassembler 40.6 MB, both past the 10 MB shard ceiling, and an executable
 # cannot be sharded and still run.
 #
-# The SDK is chosen by CAPABILITY, not by version string or path.  nil-web
-# needs read_rooted_snapshot and from_bytes, which the published 1.0.0 SDK
-# does not have; picking by "newest" or by a pinned hash both go stale, and a
-# pinned hash is what this script exists to remove.
+# A version locates the current Djinn install. Check the actual tools and
+# nil-web APIs as well, since different SDK builds can share a version.
 #
 # Copyright MMVIII - MMXXVI Execute Software.  All rights reserved.
 set -eu
@@ -34,7 +32,6 @@ exec_dir="$(cd -- "$code_dir/../.." && pwd)"
 runtime="$exec_dir/djinn-runtime"
 void="$exec_dir/djinn-void"
 workspace="$(cd -- "$exec_dir/../.." && pwd)"
-store="$workspace/exec-nil-framework/.sdk.store/versions"
 for area in "$runtime" "$void"; do
     [ -d "$area" ] && [ ! -L "$area" ] || fail 'expected real runtime and void directories'
 done
@@ -51,6 +48,19 @@ sdk_is_capable() {
     return 0
 }
 
+# Within one layout, take the most recently updated capable package.
+# Skip linked candidates and linked ancestors in automatic discovery.
+select_sdk() {
+    sdk=""
+    for candidate do
+        [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
+        [ -z "$sdk" ] || [ "$candidate" -nt "$sdk" ] || continue
+        [ "$(cd -- "$candidate" && pwd -P)" = "$candidate" ] || continue
+        if sdk_is_capable "$candidate"; then sdk="$candidate"; fi
+    done
+    [ -n "$sdk" ]
+}
+
 printf '  ..   locating an SDK that carries the nil-web API\n'
 sdk=""
 if [ -n "${NIL_SDK:-}" ]; then
@@ -58,20 +68,46 @@ if [ -n "${NIL_SDK:-}" ]; then
     sdk_is_capable "$sdk" || fail 'NIL_SDK lacks the build tools, prelude or nil-web APIs'
     sdk_origin=NIL_SDK
 else
-    sdk_origin=exec-nil-framework
-    for c in "$store"/*; do
-        if [ -d "$c" ] && [ ! -L "$c" ] && { [ -z "$sdk" ] || [ "$c" -nt "$sdk" ]; } &&
-                sdk_is_capable "$c"; then sdk="$c"; fi
+    for sdk_origin in exec-nilf exec-nil-framework; do
+        framework="$workspace/$sdk_origin"
+        [ -d "$framework" ] && [ ! -L "$framework" ] || continue
+        packages="$framework/.execute/djinn-void/packages"
+        release_file="$framework/VERSION"
+        if [ -f "$release_file" ] && [ ! -L "$release_file" ]; then
+            release="$(head -c 257 -- "$release_file")"
+            case "$release" in *[!0-9.]*) release="" ;; esac
+            if [ "${#release}" -lt 256 ] && printf '%s' "$release" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$'; then
+                select_sdk "$packages/nilf-v$release" && break
+                select_sdk "$packages/nil-framework-v$release" && break
+            fi
+        fi
+        versions="$framework/.sdk.store/versions"
+        current="$framework/sdk"
+        # The framework's SDK publisher points sdk at a managed generation.
+        if [ -L "$current" ]; then
+            current="$(cd -- "$current" 2>/dev/null && pwd -P)" || current=""
+            [ "${current%/*}" = "$versions" ] || current=""
+        fi
+        select_sdk "$current" && break
+        select_sdk "$versions"/* && break
     done
 fi
 [ -n "$sdk" ] || fail 'no capable packaged SDK found. Set NIL_SDK.'
 
 # --- nil-web: a source library.  NIL has no library linker, so "installed"
 #     means its source tree sits on the include path.
-web_origin=exec-nil-framework-web
-if [ -n "${NILWEB:-}" ]; then web_origin=NILWEB; fi
-web="${NILWEB:-$workspace/exec-nil-framework-web}"
-[ -d "$web/src/nilweb" ] || fail 'no nil-web source found. Set NILWEB.'
+web="${NILWEB:-}"
+if [ -n "$web" ]; then
+    web_origin=NILWEB
+else
+    for web_origin in exec-nilf-web exec-nil-framework-web; do
+        candidate="$workspace/$web_origin"
+        [ -d "$candidate/src/nilweb" ] && [ ! -L "$candidate" ] || continue
+        web="$candidate"
+        break
+    done
+fi
+[ -n "$web" ] && [ -d "$web/src/nilweb" ] || fail 'no nil-web source found. Set NILWEB.'
 web="$(cd -- "$web" && pwd -P)"
 
 # --- Install.

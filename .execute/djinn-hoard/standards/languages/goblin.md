@@ -8,8 +8,8 @@
 
 Goblin is the Anomalous shell, `.goblin`. Its surface is
 [`exec-anomalous` ADR 0010](https://github.com/exec-software/exec-anomalous)'s,
-adopted by `execute/docs/adr/0002`. The grammar actually accepted today is
-`exec-nil-framework/goblin/docs/grammar.ebnf`.
+adopted by `execute/docs/adr/0002`. The `exec-nilf-goblin` unit supplies the
+grammar at `exec-nilf/goblin/docs/grammar.ebnf` in a recursive checkout.
 
 ## 1. Names
 

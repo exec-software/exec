@@ -37,7 +37,7 @@ constant BUILD_TIMEOUT_MS as number is 600000
 !!! Do not confuse a framework source directory named nilbuild with the driver.
 !!! Match executable and standard-library locations within the same layout.
 sdk-file receives path as text returns boolean begin paragraph
-    give (exists with path being path) and not (directory-exists with path being path)
+    give (exists with path being path) and not (nil.std.io::directory_exists with path being path)
 end paragraph
 
 public nilbuild-in receives sdk-root as text returns text begin paragraph
@@ -60,22 +60,55 @@ public sdk-is-complete receives sdk-root as text returns boolean begin paragraph
     give (nilbuild-in with sdk-root being sdk-root) does not equal ""
 end paragraph
 
+!!! The framework's CMake install is a flat SDK. Select only the package
+!!! for this checkout's VERSION, even when older releases share the cache.
+framework-package receives checkout as text returns text begin paragraph
+    value version-path is combine with checkout, "VERSION"
+    value reading is nil.std.io::read_regular_bytes with version-path, 256
+    when reading.is-error with nothing then give "" end when
+    value release-number is trim with s being (nil.std.text::from_bytes with (reading.unwrap with nothing))
+    value pattern is nil.std.text::compile_pattern with "[0-9]+[.][0-9]+[.][0-9]+"
+    when pattern.is-error with nothing then give "" end when
+    value matched is nil.std.text::full_match with (pattern.unwrap with nothing), release-number
+    when matched.is-error with nothing then give "" end when
+    when (matched.unwrap with nothing).is-none with nothing then give "" end when
+    value packages is combine with checkout, ".execute/djinn-void/packages"
+    repeat for each prefix in ["nilf-v", "nil-framework-v"]
+        value candidate is combine with packages, (prefix plus release-number)
+        when sdk-is-complete with sdk-root being candidate then give candidate end when
+    end repeat
+    give ""
+end paragraph
+
+framework-sdk receives checkout as text returns text begin paragraph
+    value packaged is framework-package with checkout being checkout
+    when packaged does not equal "" then give packaged end when
+    when sdk-is-complete with sdk-root being checkout then give checkout end when
+    value installed is combine with checkout, "sdk"
+    when sdk-is-complete with sdk-root being installed then give installed end when
+    give ""
+end paragraph
+
 public find-sdk-root receives root as text returns text begin paragraph
     value sdk-setting is get-environment-variable with name being "NIL_SDK"
     when sdk-setting.is-some with nothing then
         value selected is sdk-setting.unwrap with nothing
         when selected does not equal "" then
             when sdk-is-complete with sdk-root being selected then give selected end when
-            give ""
+            give (framework-sdk with checkout being selected)
         end when
     end when
     value runtime is area-path with root being root, area being "djinn-runtime"
     variable locations as array of text is []
     append (combine with part1 being runtime, part2 being "nil-sdk/bin") to locations
     append (combine with part1 being runtime, part2 being "nil-sdk") to locations
-    append (combine with part1 being (parent with path being root), part2 being "exec-nil-framework") to locations
     repeat for each location in locations
         when sdk-is-complete with sdk-root being location then give location end when
+    end repeat
+    repeat for each sibling in ["exec-nilf", "exec-nil-framework"]
+        value checkout is combine with (parent with path being root), sibling
+        value found is framework-sdk with checkout being checkout
+        when found does not equal "" then give found end when
     end repeat
     give ""
 end paragraph
@@ -94,7 +127,7 @@ public find-manifest-dir receives root as text returns text begin paragraph
     append (combine with part1 being root, part2 being ".execute/djinn/code") to candidates
     repeat for each candidate in candidates
         variable manifest as text is combine with part1 being candidate, part2 being "nil.project.nildata"
-        when (exists with path being manifest) and not (directory-exists with path being manifest) then
+        when (exists with path being manifest) and not (nil.std.io::directory_exists with path being manifest) then
             give candidate
         end when
     end repeat
@@ -442,12 +475,12 @@ public build-project-root returns text begin paragraph
     variable root is nil.std.io::normalize with path being (nil.std.io::absolute with path being selected)
     !!! CI takes exactly a managed directory. Do not silently switch
     !!! drivers when given a nonexistent or unrelated manifest.
-    when (arg with index being 0) equals "ci" and not (directory-exists with path being root) then give "" end when
+    when (arg with index being 0) equals "ci" and not (nil.std.io::directory_exists with path being root) then give "" end when
     when (nil.std.io::basename with path being root) equals "nil.project.nildata" or (nil.std.io::basename with path being root) equals "Cargo.toml" then
         when (arg with index being 0) equals "ci" or not (sdk-file with path being root) then give "" end when
         set root to parent with path being root
     end when
-    when directory-exists with path being (exec-path with root being root) then give root end when
+    when nil.std.io::directory_exists with path being (exec-path with root being root) then give root end when
     give ""
 end paragraph
 
@@ -519,7 +552,7 @@ public build-command-run receives root as text, subject as audit-subject returns
     value project is (read-build-project with root being root)
     when action equals "ci" then
         value git-path is combine with part1 being root, part2 being ".git"
-        when (directory-exists with path being git-path) or (exists with path being git-path) then
+        when (nil.std.io::directory_exists with path being git-path) or (exists with path being git-path) then
             set gate to (audit-index with root being root)
             when gate does not equal 0 then give gate end when
         end when
@@ -581,7 +614,7 @@ public clean-run returns number begin paragraph
     !!! The build output lives in the project's build directory (the manifest's
     !!! outputDirectory, conventionally "build" under the code area).  Remove it.
     variable build-dir as text is combine with part1 being root, part2 being ".execute/djinn/code/build"
-    when directory-exists with path being build-dir then
+    when nil.std.io::directory_exists with path being build-dir then
         variable removed is nil.std.io::delete with path being build-dir
         when removed.is-error with nothing then
             say ("djinn clean: could not remove " plus build-dir)

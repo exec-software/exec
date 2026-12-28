@@ -4,7 +4,7 @@ This draft describes the NIL Framework’s binary Hivemind source format.
 
 ## Files and tools
 
-Store source in `.hvb` files and mark the extension as binary in Git. Preserve every byte, including zeroes, high bytes and line-ending sequences. The NIL Framework's `nilcompiler/src/hive_opcodes.def` defines the wire identifiers.
+Store source in `.hvb` files and mark the extension as binary in Git. Preserve every byte, including zeroes, high bytes and line-ending sequences. The `exec-nilf-compiler` unit defines the wire identifiers at `exec-nilf/nilcompiler/src/hive_opcodes.def` in a recursive checkout.
 
 Use the existing NIL compiler for semantic checks and code generation. Use `nilassembler --hvb-check` for structure, `--hvb-dump` for node byte ranges and `--hvb-roundtrip` for canonical encoding. Compare canonical output byte for byte when checking a source generator.
 
