@@ -5,6 +5,7 @@ import nil.std.core
 import nil.std.system
 import nil.std.collections
 import nil.std.io
+import nil.std.datetime
 import nil.std.text
 import home.page
 import nildisplay
@@ -162,18 +163,33 @@ fn interact(session: i64, output: i64, folder: text, once: bool) -> text
     if loaded != "" then return loaded end if
     let mut redraw = true
     let mut suspended = false
+    let mut pending_since: i64 = 0
     loop
         if ui.busy and exists(folder + "/view") then
             let updated = receive(ui, folder)
             if updated != "" then return updated end if
             redraw = true
         end if
+        # Short moves paint only the new selection. Show progress for a
+        # slower request and back off while the controller finishes it.
+        let mut wait_ms: i64 = 250
+        if ui.busy then
+            wait_ms = 40
+            if pending_since != 0 then
+                if monotonic_milliseconds() - pending_since < 80 then
+                    wait_ms = 5
+                else
+                    pending_since = 0
+                    redraw = true
+                end if
+            end if
+        end if
         if redraw and not suspended then
             let failure = paint(output, ui)
             if failure != "" or once then return failure end if
             redraw = false
         end if
-        let waited = dp_wait(session, 40)
+        let waited = dp_wait(session, wait_ms)
         if waited.is_error() then return waited.unwrap_error() end if
         let event = waited.unwrap()
         if event != 0 then
@@ -201,7 +217,11 @@ fn interact(session: i64, output: i64, folder: text, once: bool) -> text
             if command != "" then
                 let sent = write_bytes_atomic(folder + "/request", to_bytes(command), false)
                 if sent.is_error() then return "Could not send the selected action." end if
+                writeln("djinn.home.request")
+                flush()
                 ui.busy = true
+                pending_since = monotonic_milliseconds()
+                redraw = false
             end if
         end if
     end loop
@@ -210,7 +230,7 @@ end fn
 
 fn main() -> i32
     if arg_count() == 1 and arg(0) == "--protocol" then
-        writeln("djinn.home.display.v2")
+        writeln("djinn.home.display.v3")
         return 0
     end if
     if arg_count() < 2 then

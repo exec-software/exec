@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from home_history import history
-from home_projects import report
-from home_release import release
+from home_projects import map_projects, report
+from home_release import prefetch, release
 from home_runs import ACTIONS, run
 
 
@@ -37,13 +37,13 @@ def _actions(row, identity):
     return available
 
 
-def inspect_runs(tool, row):
+def inspect_runs(tool, row, prefetched=None):
     if row["state"] == "unavailable":
         identity = dict(state="unavailable", driver="", version="", tagged=None)
         runs = []
     else:
         root = Path(row["root"])
-        identity = release(tool, root, row["revision"], capabilities=True)
+        identity = release(tool, root, row["revision"], capabilities=True, prefetched=prefetched)
         runs = [dict(event, scope=_scope(row, event, identity)) for event in history(root)]
     # Also catch edits to a recipe that was already dirty when the user selected it.
     row["_manifest"] = identity.pop("_manifest", None)
@@ -64,9 +64,10 @@ def inspect_runs(tool, row):
 def checks(tool, snapshot):
     """Extend this view only. The VCS compare-and-act snapshot remains independent."""
     rows = snapshot["projects"]
-    for row in rows:
-        row["checks"] = inspect_runs(tool, row)
-    data = [p["checks"] for p in rows]
+    prefetched = prefetch(tool, rows)
+    data = map_projects(lambda row: inspect_runs(tool, row, prefetched), rows)
+    for row, info in zip(rows, data):
+        row["checks"] = info
     counts = dict(total=len(rows), failed=sum(p["failed"] for p in data),
                   attention=sum(p["attention"] for p in data),
                   tagged=sum(p["release"]["tagged"] is True for p in data),

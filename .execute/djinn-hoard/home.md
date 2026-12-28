@@ -39,8 +39,15 @@ An incomplete scan takes precedence. Review paths before sharing reports.
 ## Review checks and releases
 
 Press **Tab** to switch between Projects and Checks. Home keeps your
-search and selected project when possible. To start in Checks, add
-`--checks` to the window or either report command.
+search and selected project when possible. The tabs share the local Git
+snapshot taken at the time shown in the header. Home loads run history,
+versions and tags the first time you open Checks for that snapshot.
+
+**Press R after changes outside Home.** Switching tabs reuses the snapshot.
+Refresh and completed actions replace it. Home still checks the selected
+project again before acting. Each CLI report starts a fresh scan.
+
+To start in Checks, add `--checks` to the window or either report command.
 
 ```sh
 ./djinn home --workspace /work --checks
@@ -57,7 +64,7 @@ page through five results at a time. Times in the history are UTC.
 
 **Only clean runs at the current commit count toward run totals.**
 Home compares the Git revision and change list before and after a run,
-then checks the current checkout again when displaying it. For each
+then compares those observations with the latest refresh. For each
 action, the latest result takes precedence. A dash means no history.
 `stale` refers to another commit, `edits` to a working copy and `prior`
 to a run whose revision or build context cannot be verified. A failed

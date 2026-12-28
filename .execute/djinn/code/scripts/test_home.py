@@ -13,7 +13,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 DJINN = HERE.parents[2] / "djinn.an"
 sys.path.append(str(HERE))
-from home import Workspace, public_data
+from home import Workspace, public_data, report, checks
 
 
 class HomeTests(unittest.TestCase):
@@ -95,6 +95,40 @@ class HomeTests(unittest.TestCase):
             workspace.command("refresh")
             self.assertEqual(workspace.current["root"], "8")
             self.assertNotIn("index", public_data(sample)["projects"][0])
+
+    def test_switching_tabs_reuses_one_scan_and_keeps_git_actions_intact(self):
+        with patch("home.report", wraps=report) as scans, patch("home.checks", wraps=checks) as results:
+            workspace = Workspace(DJINN, [self.root], [])
+            base = workspace.current
+            self.assertEqual((scans.call_count, results.call_count), (1, 0))
+            for _ in range(3):
+                workspace.command("panel")
+                self.assertIn("checks", workspace.current)
+                workspace.command("panel")
+                self.assertIs(workspace.current, base)
+                self.assertNotIn("checks", workspace.snapshot["summary"])
+                self.assertNotIn("_manifest", base)
+            self.assertEqual((scans.call_count, results.call_count), (1, 1))
+            workspace.command("stage")
+            self.assertEqual(workspace.current["staged"], 1)
+            workspace.command("panel")
+            self.assertEqual(workspace.current["staged"], 1)
+            self.assertEqual((scans.call_count, results.call_count), (2, 2))
+            (self.repo / "second").write_text("draft")
+            workspace.command("refresh")
+            self.assertEqual((scans.call_count, results.call_count), (3, 3))
+            workspace.command("panel")
+            self.assertEqual(workspace.current["unstaged"], 1)
+            self.assertEqual(scans.call_count, 3)
+
+    def test_cached_selection_cannot_stage_after_external_changes(self):
+        workspace = Workspace(DJINN, [self.root], [], show_checks=True)
+        (self.repo / "another").write_text("draft")
+        workspace.command("panel")
+        workspace.command("stage")
+        self.assertIn("changed", workspace.notice)
+        self.assertEqual(workspace.current["staged"], 0)
+        self.assertEqual(workspace.current["unstaged"], 2)
 
     def test_window_if_installed(self):
         if not (HERE.parent / "build/djinn-home").is_file():
