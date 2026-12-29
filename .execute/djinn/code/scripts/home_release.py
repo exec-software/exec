@@ -10,6 +10,7 @@ import subprocess
 
 from cmake_audit import audit_arguments
 from cmake_driver import VERSION, canon, local, one_file, relative, require
+from project_sources import source_name
 from vcs_git import Git, Refused
 
 
@@ -43,7 +44,7 @@ def _validate(doc, raw):
             and doc.name == f"djinn.{name}.nildata", "invalid project identity")
     require(isinstance(build, dict) and isinstance(version, str) and len(version) <= 256
             and VERSION.fullmatch(version), "invalid release")
-    audit_arguments([version])
+    audit_arguments([name, version])
     if "driver" in build:
         driver = build["driver"]
         require(driver in _EXTERNAL, "unsupported driver")
@@ -58,7 +59,19 @@ def _validate(doc, raw):
     if driver in ("project", "project-unit") and "versionFile" in build:
         path = relative(build["versionFile"])
     buildable = bool(build.get("command")) or build.get("cargoWorkspace") is True
-    return driver, version, path, buildable
+    # Retain a count for Home, never the package paths or recipe arguments.
+    inputs = build.get("packageFiles", [])
+    try:
+        require(isinstance(inputs, list), "expected a package input list")
+        for entry in inputs:
+            relative(entry)
+            if driver in ("project", "project-unit"):
+                source_name(entry)
+        require(len(set(inputs)) == len(inputs), "duplicate package input")
+        count = len(inputs)
+    except ValueError:
+        count = None
+    return driver, version, path, buildable, name, count
 
 
 @lru_cache(maxsize=32)
@@ -145,7 +158,7 @@ def _matches(root, driver, version, path):
     return declared == version
 
 
-def release(tool: Path, root: Path, revision: str, *, capabilities=False, prefetched=None):
+def release(tool: Path, root: Path, revision: str, *, capabilities=False, package=False, prefetched=None):
     """Compare declarations only. Cargo metadata and qualification remain CI checks."""
     result = dict(state="unavailable", driver="", version="", tagged=None)
     try:
@@ -168,13 +181,15 @@ def release(tool: Path, root: Path, revision: str, *, capabilities=False, prefet
             require(fields is not None, "invalid manifest")
         else:
             fields = _identity(tool, tool_stamp, doc, stamp)
-        driver, version, path, buildable = fields
+        driver, version, path, buildable, name, inputs = fields
         if driver not in _EXTERNAL:
             require(len(manifests) == 1 and "CMakeLists.txt" not in names,
                     "ambiguous native project")
             require(driver == "rust" or not {"Cargo.toml", "Cargo.lock"} & names,
                     "missing rust tag")
         result.update(driver=driver, version=version)
+        if package:
+            result.update(_manifest=stamp, packageName=name, packageFiles=inputs)
         if capabilities:
             result["_manifest"] = stamp
             result["buildable"] = driver != "cmake-unit" and (driver not in ("project", "project-unit") or buildable)
