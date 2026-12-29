@@ -8,13 +8,14 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 HERE = Path(__file__).absolute().parent
 DJINN = HERE.parents[2] / "djinn.an"
 sys.path.append(str(HERE))
-from home_projects import perform, report
+from home_projects import _read, audited_text, map_projects, perform, report
 
 
 class HomeProjectsTests(unittest.TestCase):
@@ -55,6 +56,48 @@ class HomeProjectsTests(unittest.TestCase):
         rows = report(DJINN, [], [root or self.repo])["projects"]
         self.assertEqual(len(rows), 1)
         return rows[0]
+
+    def test_project_reads_are_bounded_and_single_reads_stay_inline(self):
+        with patch("home_projects.ThreadPoolExecutor", side_effect=AssertionError("unexpected pool")):
+            self.assertEqual(map_projects(str, []), [])
+            self.assertEqual(map_projects(str, [1]), ["1"])
+        first = threading.Barrier(4, timeout=10)
+
+        def probe(i):
+            if i < 4:
+                first.wait()
+            return i, threading.get_ident()
+
+        rows = map_projects(probe, range(12))
+        self.assertEqual([i for i, worker in rows], list(range(12)))
+        self.assertEqual(len({worker for i, worker in rows}), 4)
+
+    def test_out_of_order_reads_preserve_sorted_audit_and_isolate_errors(self):
+        second = self.checkout(self.work / "second")
+        third = self.checkout(self.work / "third")
+        done = threading.Event()
+
+        def read(tool, record):
+            root = Path(record["root"])
+            if root == self.repo:
+                self.assertTrue(done.wait(10))
+            if root == second:
+                raise OSError("unreadable checkout")
+            row = _read(tool, record)
+            if root == third:
+                done.set()
+            return row
+
+        with patch("home_projects._read", side_effect=read) as reads, \
+                patch("home_projects.audited_text", wraps=audited_text) as audit:
+            result = report(DJINN, [self.work], [third, self.repo])
+        self.assertEqual(reads.call_count, 3)
+        self.assertEqual(audit.call_count, 1)
+        audited = [json.loads(line) for line in audit.call_args.args[1].splitlines()]
+        self.assertEqual(audited, result["projects"])
+        self.assertEqual([row["root"] for row in audited], list(map(str, [self.repo, second, third])))
+        self.assertEqual([row["state"] for row in audited], ["clean", "unavailable", "clean"])
+        self.assertEqual(result["summary"]["unavailable"], 1)
 
     def test_workspace_children_explicit_checkouts_and_failures(self):
         self.record(self.repo, "first")

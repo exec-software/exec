@@ -16,18 +16,46 @@ canon-name receives name as text returns boolean begin paragraph
          (nil.std.io::basename with path being name) equals name
 end paragraph
 
+canon-json receives path as text returns text begin paragraph
+    value raw is nil.std.io::read_regular_bytes with path, 1048576
+    when raw.is-error with nothing then give "" end when
+    value parsed is nil.std.nildata::loads with (nil.std.text::from_bytes with (raw.unwrap with nothing))
+    when parsed.is-error with nothing then give "" end when
+    value data is nil.std.nildata::to_json with (parsed.unwrap with nothing)
+    when data.is-error with nothing then give "" end when
+    give data.unwrap with nothing
+end paragraph
+
 !!! The provider requests one local project document over a pipe.
 public cmake-data returns number begin paragraph
     when (arg_count with nothing) does not equal 2 then give 1 end when
     value name is arg with index being 1
     when not (canon-name with name) then give 1 end when
-    value raw is nil.std.io::read_regular_bytes with name, 1048576
-    when raw.is-error with nothing then give 1 end when
-    value parsed is nil.std.nildata::loads with (nil.std.text::from_bytes with (raw.unwrap with nothing))
-    when parsed.is-error with nothing then give 1 end when
-    value data is nil.std.nildata::to_json with (parsed.unwrap with nothing)
-    when data.is-error with nothing then give 1 end when
-    say (data.unwrap with nothing)
+    value data is canon-json with name
+    when data equals "" then give 1 end when
+    say data
+    give 0
+end paragraph
+
+!!! One parser startup per bounded Home batch. Each absolute document path
+!!! arrives on stdin and occupies exactly one response slot, even on failure.
+public home-data returns number begin paragraph
+    when (arg_count with nothing) does not equal 1 then give 1 end when
+    variable count as number is 0
+    repeat forever
+        value entry is nil.std.io::read_line_option with nothing
+        when entry.is-none with nothing then stop repeating end when
+        set count to count plus 1
+        when count is greater than 32 then give 1 end when
+        value path is entry.unwrap with nothing
+        variable data as text is ""
+        when (nil.std.text::starts_with with path, "/") and
+             (canon-name with (nil.std.io::basename with path)) then
+            set data to canon-json with path
+        end when
+        when data equals "" then set data to "null" end when
+        say data
+    end repeat
     give 0
 end paragraph
 

@@ -10,6 +10,7 @@ Last updated 2026-12-28.
 
 | Thing | Evidence |
 | --- | --- |
+| [Home navigation](adr/0019-djinn-home-performance.md) | Projects and Checks share one audited snapshot. On 24 disposable projects, median first access to Checks fell from 3.54 s to 0.20 s. Both full JSON reports matched the earlier release byte for byte. |
 | [Djinn Home](home.md) | The [Lambda window](adr/0017-djinn-home.md) and CLI share project state and [local run history](adr/0018-djinn-home-checks.md). Disposable projects exercised staged check-in, fast-forward, check, build, CI, index scans, version mismatches and tag comparisons. |
 | [Review each completed unit](agents.md) | The project seed, runtime prompt, VCS guide and both copies of the agent rules describe the commit, push, PR and testing handoff. |
 | [Draft C and GLSL profiles](adr/0016-describe-c-and-compute-shader-sources.md) | The NIL data parser loaded both profiles. The extension lists, layout settings and guide paths matched. Formatter support remains separate. |
@@ -89,10 +90,12 @@ artifact (a source-line scanner, not a compiler link).
    was declared in `requires`.
 3. **Evaluator** — immutable `let`, pure calls, pipelines, `?` propagation.
    Nothing executes today.
-4. **Djinn Home** can add publication reviews and opt-in hosted CI status.
-   Keep local runs, remote results, Forge snapshots and release qualification
-   distinct. Shared CMake units need a parent build identity before Home can
-   attribute results to them.
+4. **Djinn Home** is the entry point for the full Djinn workflow. Reuse the
+   project selection and load details on demand as package, release, Forge
+   and review tools arrive. Keep hosted CI opt-in and distinguish local
+   runs from remote results. Keep notebook contents out of workspace scans.
+   Shared CMake units need a parent build identity before Home can attribute
+   results to them.
 
 ## Owed to other projects
 

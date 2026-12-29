@@ -32,7 +32,11 @@ def _identity(tool, tool_stamp, doc, doc_stamp):
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
     require(parsed.returncode == 0 and _stamp(doc) == doc_stamp, "cannot parse canon")
-    data = json.loads(parsed.stdout)
+    return _validate(doc, parsed.stdout)
+
+
+def _validate(doc, raw):
+    data = json.loads(raw)
     require(isinstance(data, dict) and data.get("schema") == "djinn.project.v1", "invalid canon")
     name, version, build = data.get("name"), data.get("version"), data.get("build", {})
     require(isinstance(name, str) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name)
@@ -57,6 +61,69 @@ def _identity(tool, tool_stamp, doc, doc_stamp):
     return driver, version, path, buildable
 
 
+@lru_cache(maxsize=32)
+def _batch(tool, tool_stamp, documents):
+    # Cache only the validated identity fields, never manifest bodies or recipes.
+    # Both the parser stamp and every (path, stamp) pair are part of the key.
+    request = b"".join(bytes(doc) + b"\n" for doc, _ in documents)
+    parsed = subprocess.run([tool, "__home-data"], cwd="/", timeout=10, input=request,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    lines = parsed.stdout.split(b"\n")
+    require(parsed.returncode == 0 and len(lines) == len(documents) + 1 and not lines[-1],
+            "incomplete manifest batch")
+    fields = []
+    for (doc, _), raw in zip(documents, lines):
+        try:
+            fields.append(_validate(doc, raw))
+        except (ValueError, RecursionError):
+            fields.append(None)
+    return tuple(fields)
+
+
+def prefetch(tool, rows):
+    """Amortize the NILData parser startup across trusted, audited project roots."""
+    ready = {}
+    if len(rows) < 2:
+        return ready
+    try:
+        tool_stamp = _stamp(tool)
+    except (OSError, ValueError):
+        return ready
+
+    def collect(batch):
+        try:
+            parsed = _batch(tool, tool_stamp, tuple(batch))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return  # Individual reads handle incomplete batches and older kits.
+        for (doc, stamp), fields in zip(batch, parsed):
+            ready[tool_stamp, doc, stamp] = fields
+
+    batch = []
+    size = 0
+    for row in rows:
+        if row["state"] == "unavailable":
+            continue
+        try:
+            root = Path(row["root"])
+            if root.resolve(strict=True) != root:
+                continue
+            doc = canon(root)
+            stamp = _stamp(doc)
+            # The single-document path also handles non-UTF-8 and multiline roots.
+            if not 0 < stamp[2] <= 1048576 or b"\n" in bytes(doc) or str(doc).encode() != bytes(doc):
+                continue
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if len(batch) == 32 or size + stamp[2] > 1048576:
+            collect(batch)
+            batch, size = [], 0
+        size += stamp[2]
+        batch.append((doc, stamp))
+    if batch:
+        collect(batch)
+    return ready
+
+
 def _matches(root, driver, version, path):
     if driver in ("project", "project-unit"):
         if path is None:
@@ -78,7 +145,7 @@ def _matches(root, driver, version, path):
     return declared == version
 
 
-def release(tool: Path, root: Path, revision: str, *, capabilities=False):
+def release(tool: Path, root: Path, revision: str, *, capabilities=False, prefetched=None):
     """Compare declarations only. Cargo metadata and qualification remain CI checks."""
     result = dict(state="unavailable", driver="", version="", tagged=None)
     try:
@@ -94,7 +161,14 @@ def release(tool: Path, root: Path, revision: str, *, capabilities=False):
     try:
         doc = canon(root)
         stamp = _stamp(doc)
-        driver, version, path, buildable = _identity(tool, tool_stamp, doc, stamp)
+        # Only use a batch slot if the parser and file still match the request.
+        key = tool_stamp, doc, stamp
+        if prefetched is not None and key in prefetched:
+            fields = prefetched[key]
+            require(fields is not None, "invalid manifest")
+        else:
+            fields = _identity(tool, tool_stamp, doc, stamp)
+        driver, version, path, buildable = fields
         if driver not in _EXTERNAL:
             require(len(manifests) == 1 and "CMakeLists.txt" not in names,
                     "ambiguous native project")

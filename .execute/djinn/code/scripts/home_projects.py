@@ -1,6 +1,7 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
 """Local project snapshots and explicit actions for Djinn's Lambda dashboard."""
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -96,6 +97,14 @@ def attention(row):
             bool(row["staged"] and not row["index"]))
 
 
+def map_projects(fn, rows):
+    """Read independent checkouts in input order, with at most four active probes."""
+    if len(rows) < 2:
+        return [fn(row) for row in rows]
+    with ThreadPoolExecutor(max_workers=min(4, len(rows))) as pool:
+        return list(pool.map(fn, rows))
+
+
 def report(tool, workspaces, projects):
     """Scan immediate workspace children and explicit local checkouts, once each."""
     records = {}
@@ -105,13 +114,14 @@ def report(tool, workspaces, projects):
             result, _ = scan(roots, children=children)
             for record in result["repositories"]:
                 records[record["root"]] = record
-    rows = []
-    for root in sorted(records, key=os.fsencode):
+
+    def read(root):
         try:
-            rows.append(_read(tool, records[root]))
+            return _read(tool, records[root])
         except _ERRORS:
-            rows.append(_unavailable(root))
-    rows = _checked(tool, rows)
+            return _unavailable(root)
+
+    rows = _checked(tool, map_projects(read, sorted(records, key=os.fsencode)))
     summary = dict.fromkeys((*_STATES, *_COUNTS), 0)
     summary["total"] = len(rows)
     summary["attention"] = sum(map(attention, rows))

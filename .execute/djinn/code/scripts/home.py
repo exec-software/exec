@@ -9,7 +9,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 
 from home_checks import checks, describe_checks, event_fields, selected_run, tag_label
 from home_runs import ACTIONS
@@ -78,10 +77,19 @@ class Workspace:
         self.refresh()
 
     def refresh(self, root=None):
-        self.snapshot = report(self.tool, self.workspaces, self.projects)
-        if self.show_checks:
-            checks(self.tool, self.snapshot)
+        self.projects_view = report(self.tool, self.workspaces, self.projects)
+        self.runs_view = None
         self.updated = datetime.now().strftime("%H:%M:%S")
+        self.show(root)
+
+    def show(self, root):
+        # One audited snapshot per refresh. Only Checks needs run history and
+        # release metadata. Keep these fields out of the VCS comparison rows.
+        if self.show_checks and self.runs_view is None:
+            base = self.projects_view
+            self.runs_view = checks(self.tool, dict(summary=base["summary"].copy(),
+                                                    projects=[r.copy() for r in base["projects"]]))
+        self.snapshot = self.runs_view if self.show_checks else self.projects_view
         self.select(root)
 
     def select(self, root=None):
@@ -111,7 +119,7 @@ class Workspace:
         elif verb == "panel":
             self.show_checks = not self.show_checks
             self.filter = "all"
-            self.refresh(root)
+            self.show(root)
         elif verb == "filter" and value in ("all", "failed" if self.show_checks else "changed", "attention"):
             self.filter = value
             self.select(root)
@@ -257,12 +265,12 @@ def desktop(kit, args, tool):
         probe = subprocess.run([binary, "--memory-mode=safe", "--", "--protocol"],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, timeout=5)
-        if probe.returncode or probe.stdout.strip() != b"djinn.home.display.v2":
+        if probe.returncode or probe.stdout.strip() != b"djinn.home.display.v3":
             raise ValueError("Rebuild this version of the window with djinn build --home.")
     except subprocess.TimeoutExpired as error:
         raise ValueError("The Djinn Home window did not respond to the version check.") from error
-    # A fresh private directory is the entire channel. The UI issues at most
-    # one request before consuming the next view. No socket or long-lived log.
+    # The child flushes a fixed wake-up line after publishing one request.
+    # Command data stays in the private folder. No idle filesystem polling.
     with tempfile.TemporaryDirectory(prefix="djinn-home-", dir="/tmp") as scratch:
         folder = Path(scratch)
         workspace = Workspace(tool, args.workspace, args.project, args.checks)
@@ -271,18 +279,17 @@ def desktop(kit, args, tool):
         if args.once:
             argv.append("--once")
         env = dict(os.environ, SDL_APP_NAME="Djinn Home")
-        with subprocess.Popen(argv, env=env) as window:
+        with subprocess.Popen(argv, env=env, stdout=subprocess.PIPE) as window:
             try:
                 request = folder / "request"
-                while window.poll() is None:
-                    if not request.exists():
-                        time.sleep(.03)
+                for signal in window.stdout:
+                    if signal != b"djinn.home.request\n" or not request.exists():
                         continue
                     verb, _, value = request.read_text(encoding="utf-8").partition("\t")
                     request.unlink()
                     workspace.command(verb, value)
                     send_view(folder, workspace)
-                return window.returncode
+                return window.wait()
             finally:
                 if window.poll() is None:
                     window.terminate()

@@ -12,7 +12,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 TOOL = HERE.parents[2] / "djinn.an"
 sys.path.append(str(HERE))
-from home_release import release
+from home_release import prefetch, release
 
 
 class ReleaseTests(unittest.TestCase):
@@ -130,6 +130,77 @@ class ReleaseTests(unittest.TestCase):
         self.manifest("v3", "project", "../outside")
         self.assertEqual(self.read()["state"], "invalid")
         self.assertFalse((self.root / ".execute").exists())
+
+    def rows(self, names):
+        self.manifest("v2", "project")
+        rows = []
+        for name in names:
+            root = self.folder / name
+            root.mkdir()
+            (root / self.doc.name).write_bytes(self.doc.read_bytes())
+            rows.append(dict(root=str(root), state="clean"))
+        return rows
+
+    def test_batch_is_bounded_ordered_and_keeps_invalid_slots(self):
+        rows = self.rows([f"project {i}" for i in range(35)])
+        bad = Path(rows[12]["root"]) / self.doc.name
+        bad.write_text("not a manifest")
+        last = Path(rows[-1]["root"]) / self.doc.name
+        last.write_text(last.read_text().replace('"v2"', '"v7"'))
+        with patch("home_release.subprocess.run", wraps=subprocess.run) as run:
+            ready = prefetch(TOOL, rows)
+            self.assertEqual([c.kwargs["input"].count(b"\n") for c in run.call_args_list], [32, 3])
+            self.assertEqual(prefetch(TOOL, rows), ready)
+            result = [release(TOOL, Path(r["root"]), "", prefetched=ready) for r in rows]
+            self.assertEqual(run.call_count, 2)
+        self.assertEqual([i for i, row in enumerate(result) if row["state"] != "matched"], [12])
+        self.assertEqual(result[-1]["version"], "v7")
+        self.assertEqual(result[13]["version"], "v2")
+
+    def test_batch_rechecks_canon_identity_and_version_file(self):
+        rows = self.rows(["left", "right"])
+        root = Path(rows[1]["root"])
+        doc = root / self.doc.name
+        doc.write_text(doc.read_text().replace('driver is "project"', 'driver is "cmake"'))
+        number = root / "version"
+        number.write_text("v2\n")
+        ready = prefetch(TOOL, rows)
+        self.assertEqual(release(TOOL, root, "", prefetched=ready)["state"], "matched")
+        number.write_text("v3\n")
+        self.assertEqual(release(TOOL, root, "", prefetched=ready)["state"], "mismatch")
+        old = doc.stat()
+        doc.write_text(doc.read_text().replace('"v2"', '"v3"'))
+        os.utime(doc, ns=(old.st_atime_ns, old.st_mtime_ns))
+        current = release(TOOL, root, "", prefetched=ready)
+        self.assertEqual((current["state"], current["version"]), ("matched", "v3"))
+
+    def test_batch_uses_original_parser_for_unusual_names_and_short_replies(self):
+        rows = self.rows(["space and λ", "line\nbreak", os.fsdecode(b"non-utf8-\xff"), "blocked"])
+        rows[-1]["state"] = "unavailable"
+        with patch("home_release.subprocess.run", wraps=subprocess.run) as run:
+            ready = prefetch(TOOL, rows)
+            self.assertEqual(run.call_args.kwargs["input"], bytes(Path(rows[0]["root"]) / self.doc.name) + b"\n")
+        for row in rows[:-1]:
+            self.assertEqual(release(TOOL, Path(row["root"]), "", prefetched=ready)["state"], "matched")
+        rows = self.rows(["new A", "new B"])
+        with patch("home_release.subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"null\n")):
+            self.assertEqual(prefetch(TOOL, rows), {})
+        self.assertEqual(release(TOOL, Path(rows[1]["root"]), "", prefetched={})["state"], "matched")
+
+    def test_shipped_parser_limits_and_non_manifest_paths(self):
+        self.manifest("v3", "project")
+        other = self.root / "unrelated.nildata"
+        other.write_bytes(self.doc.read_bytes())
+        paths = [other, self.doc.name, self.doc]
+        result = subprocess.run([TOOL, "__home-data"], cwd=self.root, timeout=10, capture_output=True,
+                                input=b"".join(os.fsencode(path) + b"\n" for path in paths), check=True)
+        self.assertEqual(result.stdout.splitlines()[:2], [b"null", b"null"])
+        single = subprocess.check_output([TOOL, "__cmake-data", self.doc.name], cwd=self.root, timeout=10)
+        self.assertEqual(result.stdout.splitlines()[2], single.rstrip())
+        refused = subprocess.run([TOOL, "__home-data"], cwd=self.root, timeout=10, capture_output=True,
+                                 input=(bytes(self.doc) + b"\n") * 33)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(len(refused.stdout.splitlines()), 32)
 
     def test_local_tags_must_peel_to_the_current_revision(self):
         self.git("init", "--quiet", "--template=", "--initial-branch=main")
