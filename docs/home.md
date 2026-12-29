@@ -38,10 +38,10 @@ An incomplete scan takes precedence. Review paths before sharing reports.
 
 ## Review checks and releases
 
-Press **Tab** to switch between Projects and Checks. Home keeps your
-search and selected project when possible. The tabs share the local Git
-snapshot taken at the time shown in the header. Home loads run history,
-versions and tags the first time you open Checks for that snapshot.
+Press **Tab** or **Shift+Tab** to move between Projects, Checks and Packages.
+Home keeps your search and selected project when possible. The tabs share
+the local Git snapshot taken at the time shown in the header. Home loads
+each tab's additional data on first use.
 
 **Press R after changes outside Home.** Switching tabs reuses the snapshot.
 Refresh and completed actions replace it. Home still checks the selected
@@ -85,7 +85,51 @@ version tag resolves to the displayed commit. Missing, mismatched and
 unknown declarations are distinct. This view does not resolve Cargo
 metadata, qualify releases, bump a version, fetch or create tags.
 
-## Run one action
+## Review local packages
+
+Open **Packages** or add `--packages` to the window or a report command.
+
+```sh
+./djinn home --workspace /work --packages
+./djinn home --workspace /work --packages --report
+./djinn home --project /work/atlas --packages --json
+```
+
+Home looks for the declared name and version under the checkout's
+`.execute/djinn-void/packages/` directory. For `project`, `project-unit`
+and `cmake-unit`, a source package requires `build.packageFiles`. A
+complete pair consists of a stage directory and a nonempty `.tar.gz`
+archive. A `cmake` root produces an install directory. Other drivers
+and projects without a source selection show as unsupported.
+
+**Present describes local files only.** The report reads directory and
+archive metadata. It cannot verify contents, identify the build revision
+or qualify a release. An empty archive or one missing member of a pair
+is partial. Use **2** for missing outputs and **3** for issues such as
+partial outputs, invalid declarations and blocked actions.
+
+Select one trusted, clean checkout on a committed branch and press **P**.
+Review the checkout and destination. **Enter** runs Djinn once and can
+replace the existing outputs for this version. **Escape** cancels.
+Home rechecks the checkout, manifest and destinations before dispatch.
+Success returns to All with the same project selected. CMake packaging
+executes project build and install rules. Home has no publish step.
+
+This explicit command runs immediately, without a prompt.
+
+```sh
+./djinn home --project /work/atlas --run package
+```
+
+The `djinn.home.packages.v1` JSON report adds `summary.packages` and a
+`package` object per checkout. It includes the driver, declaration status,
+expected relative paths, presence flags, archive size in bytes, action
+availability and any reason for refusal. The driver validates actual inputs
+when packaging. Run `./djinn package --project /work/atlas` directly if
+you need full driver output. The report exit code still describes Git
+coverage and conflicts. A missing package is a normal inventory result.
+
+## Run one check
 
 Select a project and choose **Check (K)**, **Build (B)**, **CI (I)** or
 **Scan index (A)**. Read the checkout path and confirm with Enter, or
@@ -151,9 +195,10 @@ The CLI and reports work without either. The window starts no HTTP service.
 
 | Action | Keys | Effect |
 | --- | --- | --- |
-| Switch views | Tab | Move between Projects and Checks. |
+| Switch views | Tab, Shift+Tab | Cycle through Projects, Checks and Packages in either direction. |
 | Select project or file | Up / Down, Left / Right | Move across pages. Click a row to select it. |
-| Filter or search | 1 / 2 / 3, slash | Show all, changed (failed in Checks) or attention projects. Search paths with Enter. Escape outside a prompt clears the search. |
+| Filter or search | 1 / 2 / 3, slash | Show all, the current tab's filter (changed, failed or missing), or attention projects. Search paths with Enter. Escape outside a prompt clears the search. |
+| Package | P | In Packages, confirm one local source package or CMake install. |
 | Refresh or switch theme | R, T | Reread local status or toggle the Lambda palette. |
 | Stage or unstage | S | Act on the selected change only. Staging audits the proposed index. |
 | Check in | C | Enter a subject and confirm a local Git commit of the entire staged index. |

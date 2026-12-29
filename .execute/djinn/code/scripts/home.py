@@ -12,8 +12,13 @@ import tempfile
 
 from home_checks import checks, describe_checks, event_fields, selected_run, tag_label
 from home_runs import ACTIONS
+from home_packages import packages, selected_package
 from home_projects import attention, diverged, perform, report
 from home_setup import prepare
+
+
+PANELS = ("projects", "checks", "packages")
+FILTERS = {"projects": "changed", "checks": "failed", "packages": "missing"}
 
 
 def printable(value):
@@ -26,9 +31,12 @@ def line(*fields):
 
 def public_data(snapshot):
     # The comparison of index identities belongs to the controller alone.
-    schema = "djinn.home.checks.v1" if "checks" in snapshot["summary"] else "djinn.home.v1"
+    schema = "djinn.home.v1"
+    for key in ("checks", "packages"):
+        if key in snapshot["summary"]:
+            schema = f"djinn.home.{key}.v1"
     return {"schema": schema, "summary": snapshot["summary"],
-            "projects": [{k: v for k, v in row.items() if k not in ("index", "_manifest")}
+            "projects": [{k: v for k, v in row.items() if k != "index" and not k.startswith("_")}
                          for row in snapshot["projects"]]}
 
 
@@ -63,33 +71,71 @@ def describe(snapshot):
               f'{ahead:>5}  {behind:>6}  {branch} / {revision}    {printable(row["root"] or row["name"])}')
 
 
+def package_size(value):
+    if value is None:
+        return "—"
+    if value < 1024:
+        return f"{value} B"
+    for unit in ("KiB", "MiB", "GiB", "TiB"):
+        value /= 1024
+        if value < 1024 or unit == "TiB":
+            return f"{value:.1f} {unit}"
+
+
+def describe_packages(snapshot):
+    totals = snapshot["summary"]["packages"]
+    print("Djinn Home     Local packages")
+    print("Projects       {total} total    {source} source    {install} install    "
+          "{unsupported} unsupported".format(**totals))
+    print("Outputs        {present} present    {missing} missing    {partial} partial    "
+          "{unsafe} unsafe    {unavailable} unavailable".format(**totals))
+    print("Actions        {canPackage} enabled    {blocked} blocked    {attention} need attention".format(**totals))
+    print("Local presence does not establish which revision produced an output.\n")
+    print("PACKAGE                         KIND       OUTPUT       ARCHIVE      ACTION     CHECKOUT")
+    for row in snapshot["projects"]:
+        item = row["package"]
+        label = f'{item["name"]}-{item["version"]}' if item["name"] else "—"
+        action = "package" if item["canPackage"] else "—"
+        print(f'{label:<31} {item["kind"]:<10} {item["state"]:<12} {package_size(item["bytes"]):<12} '
+              f'{action:<10} {printable(row["root"] or row["name"])}')
+        if item["reason"]:
+            print("  " + item["reason"])
+        if len(snapshot["projects"]) == 1:
+            print(f'  Driver    {item["driver"] or "—"}    Version    {item["declaration"]}    '
+                  f'Tag    {tag_label(item)}')
+            for key in ("stage", "archive"):
+                if item[key]:
+                    state = "found" if item[key + "Exists"] else "expected"
+                    print(f'  {key.capitalize():<9} {state:<9} {printable(item[key])}')
+
+
 class Workspace:
     """Only row indices cross back from the window. Paths stay in the audited snapshot."""
 
-    def __init__(self, tool, workspaces, projects, show_checks=False):
+    def __init__(self, tool, workspaces, projects, panel="projects"):
         self.tool = tool
         self.workspaces = workspaces
         self.projects = projects
-        self.show_checks = show_checks
+        self.panel = panel
         self.filter = "all"
         self.query = ""
         self.notice = ""
         self.refresh()
 
     def refresh(self, root=None):
-        self.projects_view = report(self.tool, self.workspaces, self.projects)
-        self.runs_view = None
+        self.views = {"projects": report(self.tool, self.workspaces, self.projects)}
         self.updated = datetime.now().strftime("%H:%M:%S")
         self.show(root)
 
     def show(self, root):
-        # One audited snapshot per refresh. Only Checks needs run history and
-        # release metadata. Keep these fields out of the VCS comparison rows.
-        if self.show_checks and self.runs_view is None:
-            base = self.projects_view
-            self.runs_view = checks(self.tool, dict(summary=base["summary"].copy(),
-                                                    projects=[r.copy() for r in base["projects"]]))
-        self.snapshot = self.runs_view if self.show_checks else self.projects_view
+        # Keep derived fields out of the VCS comparison rows. Each panel is
+        # populated on first use, then retained until the next full refresh.
+        if self.panel not in self.views:
+            base = self.views["projects"]
+            snapshot = dict(summary=base["summary"].copy(), projects=[r.copy() for r in base["projects"]])
+            load = {"checks": checks, "packages": packages}[self.panel]
+            self.views[self.panel] = load(self.tool, snapshot)
+        self.snapshot = self.views[self.panel]
         self.select(root)
 
     def select(self, root=None):
@@ -98,7 +144,10 @@ class Workspace:
                 return False
             if self.filter == "all":
                 return True
-            if self.show_checks:
+            if self.panel == "packages":
+                item = row["package"]
+                return item["attention"] if self.filter == "attention" else item["state"] == self.filter
+            if self.panel == "checks":
                 return row["checks"][self.filter]
             return attention(row) if self.filter == "attention" else row["state"] == self.filter
 
@@ -117,23 +166,34 @@ class Workspace:
         if verb == "refresh":
             self.refresh(root)
         elif verb == "panel":
-            self.show_checks = not self.show_checks
+            if value in ("", "-"):
+                offset = -1 if value == "-" else 1
+                value = PANELS[(PANELS.index(self.panel) + offset) % len(PANELS)]
+            if value not in PANELS or value == self.panel:
+                return
+            self.panel = value
             self.filter = "all"
             self.show(root)
-        elif verb == "filter" and value in ("all", "failed" if self.show_checks else "changed", "attention"):
+        elif verb == "filter" and value in ("all", FILTERS[self.panel], "attention"):
             self.filter = value
             self.select(root)
         elif verb == "search":
             self.query = value.strip()
             self.select(root)
-        elif self.show_checks and row and verb in ACTIONS:
+        elif self.panel == "packages" and row and verb == "package" and not value:
+            code, self.notice = selected_package(self.tool, row)
+            if not code:
+                # Keep the completed project visible after it leaves Missing or Attention.
+                self.filter = "all"
+            self.refresh(root)
+        elif self.panel == "checks" and row and verb in ACTIONS:
             _, self.notice = selected_run(self.tool, row, verb)
             self.refresh(root)
-        elif self.show_checks and row and verb == "history" and value in ("+", "-"):
+        elif self.panel == "checks" and row and verb == "history" and value in ("+", "-"):
             pages = (len(row["checks"]["history"]) + 4) // 5
             if pages:
                 self.file = ((self.file // 5 + (1 if value == "+" else -1)) % pages) * 5
-        elif row and (verb == "project" or (verb == "file" and not self.show_checks)):
+        elif row and (verb == "project" or (verb == "file" and self.panel == "projects")):
             project = verb == "project"
             size, old, count = ((8, self.index, len(self.matches)) if project else
                                 (5, self.file, len(row["changes"])))
@@ -151,7 +211,7 @@ class Workspace:
                 self.index, self.file = index, 0
             else:
                 self.file = index
-        elif not self.show_checks and row and verb in ("stage", "unstage", "commit", "sync"):
+        elif self.panel == "projects" and row and verb in ("stage", "unstage", "commit", "sync"):
             path = row["changes"][self.file]["path"] if row["changes"] else ""
             ok, self.notice = perform(self.tool, row, verb, message=value, path=path)
             self.refresh(root)
@@ -160,8 +220,6 @@ class Workspace:
                                   if change["path"] == path), 0)
 
     def checks_view(self, header, totals):
-        # Both panels use eight projects and five detail rows. The panel name
-        # determines the type of record, and only this panel can request runs.
         row = self.current
         projects = self.matches
         top = line(*(totals[k] for k in ("total", "build", "ci", "failed", "audit",
@@ -196,14 +254,46 @@ class Workspace:
             lines.append(line(*event_fields(runs[i])) if i < len(runs) else "-")
         return "\n".join(lines)
 
+    def packages_view(self, header, totals):
+        top = line(*(totals[k] for k in ("total", "source", "install", "present",
+                                         "missing", "partial", "attention", "canPackage")))
+        row = self.current
+        if row:
+            item = row["package"]
+            detail = line(row["name"], row["root"] or "Details withheld", row["branch"] or "—",
+                          row["revision"][:10] or "—", row["state"], item["name"] or "—",
+                          item["version"] or "—", item["driver"] or "—", item["declaration"],
+                          item["kind"], item["state"], int(item["canPackage"]), item["inputs"],
+                          tag_label(item), item["reason"] or " ",
+                          int(item["stageExists"] or item["archiveExists"]))
+            outputs = [line(item["stage"] or "—", int(item["stageExists"])),
+                       line(item["archive"] or "—", int(item["archiveExists"]), package_size(item["bytes"]))]
+        else:
+            detail = line("No matching projects", "Change the filter or clear your search.", "—", "—", "empty")
+            outputs = ["-", "-"]
+        lines = [header, top, detail]
+        start = self.index // 8 * 8
+        for i in range(start, start + 8):
+            if i >= len(self.matches):
+                lines.append("-")
+                continue
+            project = self.matches[i]
+            item = project["package"]
+            status = item["declaration"] if item["declaration"] in ("invalid", "mismatch") else item["state"]
+            lines.append(line(int(i == self.index), project["name"], item["version"] or "—",
+                              item["kind"], status, int(item["attention"])))
+        return "\n".join(lines + outputs + ["-"] * 3)
+
     def view(self):
         # Fixed, bounded pages. Sanitizing fields before framing keeps control
         # characters in a filename from shifting a row or selecting another path.
         tally = self.snapshot["summary"]
         header = line(self.updated, self.filter, self.query or "Find project",
                       self.index + 1 if self.matches else 0, len(self.matches), self.notice or " ",
-                      "checks" if self.show_checks else "projects")
-        if self.show_checks:
+                      self.panel)
+        if self.panel == "packages":
+            return self.packages_view(header, tally["packages"])
+        if self.panel == "checks":
             return self.checks_view(header, tally["checks"])
         totals = line(tally["total"], tally["clean"], tally["changed"], tally["attention"],
                       tally["staged"], tally["unstaged"], tally["conflicts"], tally["behind"])
@@ -265,7 +355,7 @@ def desktop(kit, args, tool):
         probe = subprocess.run([binary, "--memory-mode=safe", "--", "--protocol"],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, timeout=5)
-        if probe.returncode or probe.stdout.strip() != b"djinn.home.display.v3":
+        if probe.returncode or probe.stdout.strip() != b"djinn.home.display.v4":
             raise ValueError("Rebuild this version of the window with djinn build --home.")
     except subprocess.TimeoutExpired as error:
         raise ValueError("The Djinn Home window did not respond to the version check.") from error
@@ -273,7 +363,7 @@ def desktop(kit, args, tool):
     # Command data stays in the private folder. No idle filesystem polling.
     with tempfile.TemporaryDirectory(prefix="djinn-home-", dir="/tmp") as scratch:
         folder = Path(scratch)
-        workspace = Workspace(tool, args.workspace, args.project, args.checks)
+        workspace = Workspace(tool, args.workspace, args.project, args.panel)
         send_view(folder, workspace)
         argv = [binary, "--memory-mode=safe", "--", provider, folder]
         if args.once:
@@ -302,10 +392,14 @@ def main(tool):
                         help="include immediate Git children, repeatable")
     parser.add_argument("--project", metavar="DIR", action="append", default=[], type=Path,
                         help="include a single checkout, repeatable")
-    parser.add_argument("--checks", action="store_true",
-                        help="show local run history, index scan and release status")
+    panel = parser.add_mutually_exclusive_group()
+    parser.set_defaults(panel="projects")
+    panel.add_argument("--checks", dest="panel", action="store_const", const="checks",
+                       help="show local run history, index scan and release status")
+    panel.add_argument("--packages", dest="panel", action="store_const", const="packages",
+                       help="show local source archives and CMake install stages")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--run", choices=ACTIONS,
+    mode.add_argument("--run", choices=(*ACTIONS, "package"),
                       help="run one action on one explicit --project (audit scans the index)")
     mode.add_argument("--report", action="store_true", help="print the workspace report")
     mode.add_argument("--json", action="store_true", help="print the machine-readable report")
@@ -316,7 +410,7 @@ def main(tool):
     args = parser.parse_args()
     kit = tool.parents[1]
     if args.setup:
-        if args.checks or args.project or args.workspace or not (args.surface and args.display):
+        if args.panel != "projects" or args.project or args.workspace or not (args.surface and args.display):
             parser.error("setup requires --lambda DIR --display DIR and no projects")
         prepare(kit, args.surface.absolute(), args.display.absolute())
         print("Local inputs ready. Run ./djinn build --home in the starter.")
@@ -324,13 +418,17 @@ def main(tool):
     if args.surface or args.display:
         parser.error("--lambda and --display are setup options")
     if args.run:
-        if args.checks or args.workspace or len(args.project) != 1:
+        if args.panel != "projects" or args.workspace or len(args.project) != 1:
             parser.error("--run requires exactly one --project DIR")
-        snapshot = checks(tool, report(tool, [], args.project))
+        load = packages if args.run == "package" else checks
+        snapshot = load(tool, report(tool, [], args.project))
         rows = snapshot["projects"]
         if len(rows) != 1 or Path(os.path.abspath(args.project[0])) != Path(rows[0]["root"]):
             parser.error("--run requires a Git checkout root")
-        code, message = selected_run(tool, rows[0], args.run)
+        if args.run == "package":
+            code, message = selected_package(tool, rows[0])
+        else:
+            code, message = selected_run(tool, rows[0], args.run)
         print(message)
         return code
     if not args.project and not args.workspace:
@@ -341,11 +439,15 @@ def main(tool):
             args.project.append(Path.cwd())
     if args.report or args.json:
         snapshot = report(tool, args.workspace, args.project)
-        if args.checks:
+        if args.panel == "packages":
+            snapshot = packages(tool, snapshot)
+        elif args.panel == "checks":
             checks(tool, snapshot)
         if args.json:
             print(json.dumps(public_data(snapshot), ensure_ascii=True))
-        elif args.checks:
+        elif args.panel == "packages":
+            describe_packages(snapshot)
+        elif args.panel == "checks":
             describe_checks(snapshot)
         else:
             describe(snapshot)

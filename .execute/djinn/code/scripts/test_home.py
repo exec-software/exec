@@ -104,7 +104,7 @@ class HomeTests(unittest.TestCase):
             for _ in range(3):
                 workspace.command("panel")
                 self.assertIn("checks", workspace.current)
-                workspace.command("panel")
+                workspace.command("panel", "projects")
                 self.assertIs(workspace.current, base)
                 self.assertNotIn("checks", workspace.snapshot["summary"])
                 self.assertNotIn("_manifest", base)
@@ -117,14 +117,14 @@ class HomeTests(unittest.TestCase):
             (self.repo / "second").write_text("draft")
             workspace.command("refresh")
             self.assertEqual((scans.call_count, results.call_count), (3, 3))
-            workspace.command("panel")
+            workspace.command("panel", "projects")
             self.assertEqual(workspace.current["unstaged"], 1)
             self.assertEqual(scans.call_count, 3)
 
     def test_cached_selection_cannot_stage_after_external_changes(self):
-        workspace = Workspace(DJINN, [self.root], [], show_checks=True)
+        workspace = Workspace(DJINN, [self.root], [], panel="checks")
         (self.repo / "another").write_text("draft")
-        workspace.command("panel")
+        workspace.command("panel", "projects")
         workspace.command("stage")
         self.assertIn("changed", workspace.notice)
         self.assertEqual(workspace.current["staged"], 0)
@@ -144,6 +144,10 @@ class HomeTests(unittest.TestCase):
         checks = output.read_bytes()
         self.assertEqual(frame[:24], checks[:24])
         self.assertNotEqual(frame, checks)
+        self.invoke("--packages", "--once")
+        packages = output.read_bytes()
+        self.assertEqual(frame[:24], packages[:24])
+        self.assertNotIn(packages, (frame, checks))
 
 
 if __name__ == "__main__":

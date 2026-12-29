@@ -24,7 +24,7 @@ end fn
 
 fn begin_action(ui: Home, action: text) -> text
     let d = record_at(ui, 2)
-    if action == "check" and field(d, 11) != "1" then return "" end if
+    if (action == "package" or action == "check") and field(d, 11) != "1" then return "" end if
     if action == "build" and field(d, 12) != "1" then return "" end if
     if action == "ci" and field(d, 13) != "1" then return "" end if
     if action == "audit" and field(d, 14) != "1" then return "" end if
@@ -71,8 +71,12 @@ fn keypress(ui: Home, key: i64, modifiers: i64) -> text
         return ""
     end if
     if modifiers % 4096 >= 4 then return "" end if
+    if key == 9 and modifiers % 4 != 0 then return "panel\t-" end if
     if key == 9 then return "panel" end if
-    if showing_checks(ui) then
+    if showing_packages(ui) then
+        if key == 112 then return begin_action(ui, "package") end if
+        if key == 50 then return "filter\tmissing" end if
+    else if showing_checks(ui) then
         if key == ND_KEY_LEFT then return "history\t-" end if
         if key == ND_KEY_RIGHT then return "history\t+" end if
         if key == 50 then return "filter\tfailed" end if
@@ -81,14 +85,14 @@ fn keypress(ui: Home, key: i64, modifiers: i64) -> text
         if key == 105 then return begin_action(ui, "ci") end if
         if key == 97 then return begin_action(ui, "audit") end if
     else
+        if key == ND_KEY_LEFT then return "file\t-" end if
+        if key == ND_KEY_RIGHT then return "file\t+" end if
         if key == 99 then return begin_action(ui, "commit") end if
         if key == 117 then return begin_action(ui, "sync") end if
         if key == 115 then return begin_action(ui, "toggle") end if
     end if
     if key == ND_KEY_UP then return "project\t-" end if
     if key == ND_KEY_DOWN then return "project\t+" end if
-    if key == ND_KEY_LEFT then return "file\t-" end if
-    if key == ND_KEY_RIGHT then return "file\t+" end if
     if key == 49 then return "filter\tall" end if
     if key == 50 then return "filter\tchanged" end if
     if key == 51 then return "filter\tattention" end if
@@ -110,14 +114,16 @@ fn press(ui: Home, x: i32, y: i32) -> text
         return ""
     end if
     if y >= 42 and y <= 88 then
-        if x >= 252 and x <= 340 and showing_checks(ui) then return "panel" end if
-        if x >= 352 and x <= 430 and not showing_checks(ui) then return "panel" end if
+        if x >= 252 and x <= 340 then return "panel\tprojects" end if
+        if x >= 352 and x <= 430 then return "panel\tchecks" end if
+        if x >= 441 and x <= 535 then return "panel\tpackages" end if
         if x >= 766 and x <= 858 then return "refresh" end if
         if x >= 878 and x <= 966 then ui.dark = not ui.dark end if
     end if
     if x >= 34 and x <= 502 then
         if y >= 261 and y <= 307 then
             if x < 85 then return "filter\tall" end if
+            if x < 170 and showing_packages(ui) then return "filter\tmissing" end if
             if x < 170 and showing_checks(ui) then return "filter\tfailed" end if
             if x < 170 then return "filter\tchanged" end if
             if x < 278 then return "filter\tattention" end if
@@ -130,6 +136,13 @@ fn press(ui: Home, x: i32, y: i32) -> text
         end if
     end if
     if x >= 554 and x <= 966 then
+        if showing_packages(ui) then
+            if y >= 822 and y <= 868 then
+                if x <= 714 then return begin_action(ui, "package") end if
+                if x >= 824 and field(record_at(ui, 2), 4) != "empty" then return "panel\tchecks" end if
+            end if
+            return ""
+        end if
         if showing_checks(ui) then
             if y >= 473 and y <= 519 then
                 if x >= 794 and x <= 870 then return "history\t-" end if
@@ -230,7 +243,7 @@ end fn
 
 fn main() -> i32
     if arg_count() == 1 and arg(0) == "--protocol" then
-        writeln("djinn.home.display.v3")
+        writeln("djinn.home.display.v4")
         return 0
     end if
     if arg_count() < 2 then

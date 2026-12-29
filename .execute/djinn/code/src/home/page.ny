@@ -33,6 +33,10 @@ pub fn showing_checks(ui: Home) -> bool
     return field(record_at(ui, 0), 6) == "checks"
 end fn
 
+pub fn showing_packages(ui: Home) -> bool
+    return field(record_at(ui, 0), 6) == "packages"
+end fn
+
 fn brief(s: text, limit: i32) -> text
     if s.len() <= limit then return s end if
     # Keep the right end of a path in view. Never split a UTF-8 continuation.
@@ -84,9 +88,9 @@ fn header(p: Page, ui: Home, info: vec<text>)
     p.canvas = ring(p.canvas, depth_surface, role_accent, 48, 67, 12, false)
     p.canvas = line(p.canvas, depth_surface, role_accent, 43, 74, 53, 60, false)
     label(p, 80, 40, "Djinn Home", text_reading, role_display)
-    panel_tab(p, 257, "Projects", not showing_checks(ui))
+    panel_tab(p, 257, "Projects", field(info, 6) == "projects")
     panel_tab(p, 357, "Checks", showing_checks(ui))
-    label(p, 448, 58, "TAB", text_ambient, role_ink_dim)
+    panel_tab(p, 448, "Packages", showing_packages(ui))
     label(p, 594, 55, "LOCAL     " + field(info, 0), text_label, role_ink)
     button(p, 766, 42, 92, "Refresh   R", true)
     let mut theme = "Dark   T"
@@ -95,7 +99,15 @@ fn header(p: Page, ui: Home, info: vec<text>)
     rule(p, 34, 966, 112)
     let n = record_at(ui, 1)
     metric(p, 36, "PROJECTS", field(n, 0), false)
-    if showing_checks(ui) then
+    if showing_packages(ui) then
+        metric(p, 146, "SOURCE", field(n, 1), false)
+        metric(p, 252, "INSTALL", field(n, 2), false)
+        metric(p, 360, "PRESENT", field(n, 3), false)
+        metric(p, 481, "MISSING", field(n, 4), false)
+        metric(p, 602, "PARTIAL", field(n, 5), true)
+        metric(p, 713, "ATTENTION", field(n, 6), true)
+        metric(p, 852, "CAN PACKAGE", field(n, 7), false)
+    else if showing_checks(ui) then
         metric(p, 146, "BUILD PASS", field(n, 1), false)
         metric(p, 262, "CI PASS", field(n, 2), false)
         metric(p, 360, "FAILED PROJECTS", field(n, 3), true)
@@ -145,12 +157,18 @@ fn projects(p: Page, ui: Home, info: vec<text>)
     let filter = field(info, 1)
     tab(p, 36, "All", filter == "all")
     let checks = showing_checks(ui)
-    if checks then tab(p, 90, "Failed", filter == "failed")
+    let packages = showing_packages(ui)
+    if packages then tab(p, 90, "Missing", filter == "missing")
+    else if checks then tab(p, 90, "Failed", filter == "failed")
     else tab(p, 90, "Changed", filter == "changed") end if
     tab(p, 177, "Attention", filter == "attention")
     button(p, 317, 261, 185, "/   " + brief(field(info, 2), 20), true)
     label(p, 49, 338, "PROJECT", text_ambient, role_ink_dim)
-    if checks then
+    if packages then
+        label(p, 217, 338, "VERSION", text_ambient, role_ink_dim)
+        label(p, 311, 338, "KIND", text_ambient, role_ink_dim)
+        label(p, 390, 338, "OUTPUT", text_ambient, role_ink_dim)
+    else if checks then
         label(p, 217, 338, "VERSION", text_ambient, role_ink_dim)
         label(p, 322, 338, "BUILD", text_ambient, role_ink_dim)
         label(p, 384, 338, "CI", text_ambient, role_ink_dim)
@@ -169,7 +187,20 @@ fn projects(p: Page, ui: Home, info: vec<text>)
                 p.canvas = corner_marks(p.canvas, depth_surface, role_accent, 34, y, 468, 52, 10)
                 ink = role_accent
             end if
-            if checks then
+            if packages then
+                let mut kind = field(row, 3)
+                if kind == "none" then kind = "—" end if
+                let mut tint = role_ink
+                if field(row, 4) == "unsupported" then tint = role_ink_dim end if
+                if field(row, 5) == "1" then
+                    label(p, 37, y + 12, "!", text_label, role_accent)
+                    tint = role_accent
+                end if
+                label(p, 49, y + 12, brief(field(row, 1), 20), text_label, ink)
+                label(p, 217, y + 12, brief(field(row, 2), 11), text_label, role_ink)
+                label(p, 311, y + 12, kind, text_label, role_ink)
+                label(p, 390, y + 12, field(row, 4), text_label, tint)
+            else if checks then
                 if field(row, 6) == "1" then
                     label(p, 37, y + 12, "!", text_label, role_accent)
                 end if
@@ -315,6 +346,66 @@ fn checks_detail(p: Page, ui: Home)
     label(p, 554, 895, hint, text_ambient, role_ink)
 end fn
 
+fn package_output(p: Page, row: vec<text>, y: i32, title: text)
+    let mut value = "Missing"
+    let mut color = role_ink_dim
+    if field(row, 1) == "1" then
+        value = "Present"
+        if field(row, 2) != "" then value = field(row, 2) end if
+        color = role_display
+    end if
+    label(p, 554, y, title, text_label, role_ink)
+    label(p, 852, y, value, text_label, color)
+    label(p, 554, y + 43, brief(field(row, 0), 70), text_ambient, role_ink)
+end fn
+
+fn packages_detail(p: Page, ui: Home)
+    let d = record_at(ui, 2)
+    p.canvas = line(p.canvas, depth_surface, role_line, 527, 264, 527, 914, true)
+    if field(d, 4) != "empty" then
+        let branch = brief(field(d, 2), 23) + "   /   " + field(d, 3)
+        label(p, 554, 265, "LOCAL   /   " + field(d, 7) + "      " + branch, text_ambient, role_ink)
+    end if
+    label(p, 554, 296, brief(field(d, 0), 28), text_reading, role_display)
+    label(p, 554, 354, brief(field(d, 1), 60), text_label, role_ink)
+    if field(d, 4) == "empty" then return end if
+    let mut ink = role_ink
+    if field(d, 8) == "invalid" or field(d, 8) == "mismatch" then ink = role_accent end if
+    label(p, 554, 391, brief(field(d, 6), 17) + "   /   " + field(d, 8), text_label, ink)
+    label(p, 800, 391, "Tag   " + field(d, 13), text_label, role_ink)
+    let source = field(d, 9) == "source"
+    let status = field(d, 10)
+    let mut inputs = "CMake install"
+    if source then inputs = "Declared paths    " + field(d, 12) end if
+    if field(d, 9) != "none" then label(p, 554, 427, inputs, text_ambient, role_ink) end if
+    label(p, 800, 427, "Worktree   " + field(d, 4), text_ambient, role_ink)
+    rule(p, 554, 966, 455)
+    label(p, 554, 487, "LOCAL OUTPUTS", text_ambient, role_ink)
+    let mut tint = role_ink
+    if status == "unsafe" or status == "partial" or status == "unavailable" then tint = role_accent end if
+    label(p, 852, 482, status, text_label, tint)
+    let mut hint = "Local outputs may come from another revision."
+    if status == "unavailable" or status == "unsupported" or status == "unsafe" then
+        label(p, 554, 572, field(d, 14), text_label, role_ink)
+        hint = "Review the project before packaging."
+    else
+        if source then
+            package_output(p, record_at(ui, 11), 544, "Source directory")
+            package_output(p, record_at(ui, 12), 655, "Source archive")
+        else
+            package_output(p, record_at(ui, 11), 544, "Install directory")
+            label(p, 554, 655, "Packaging runs CMake build and install rules.", text_label, role_ink)
+        end if
+        if field(d, 14) != " " then hint = field(d, 14) end if
+    end if
+    rule(p, 554, 966, 790)
+    let mut action = "Package    P"
+    if field(d, 15) == "1" then action = "Repackage    P" end if
+    button(p, 554, 822, 160, action, field(d, 11) == "1")
+    button(p, 824, 822, 142, "View checks", true)
+    label(p, 554, 895, hint, text_ambient, role_ink)
+end fn
+
 fn prompt(p: Page, ui: Home)
     let d = record_at(ui, 2)
     p.canvas = fill(p.canvas, depth_surface, role_field, 100, 330, 800, 340)
@@ -327,6 +418,13 @@ fn prompt(p: Page, ui: Home)
     else if ui.mode == "sync" then
         heading = "Update from origin?"
         caption = "Fetch and fast-forward " + brief(field(d, 2), 40) + " if possible."
+    else if ui.mode == "package" then
+        heading = "Create local package?"
+        if field(d, 15) == "1" then heading = "Replace local package?" end if
+        caption = "Write the source directory and archive locally. This replaces any existing outputs."
+        if field(d, 9) == "install" then
+            caption = "Run project build and install rules. This replaces the local install directory."
+        end if
     else if ui.mode == "audit" then
         heading = "Scan the Git index?"
         caption = "Check all indexed files. Home records the count and status only."
@@ -340,7 +438,9 @@ fn prompt(p: Page, ui: Home)
         label(p, 133, 490, brief(ui.input, 82) + "▏", text_label, role_ink)
     else
         label(p, 133, 480, brief(field(d, 1), 92), text_label, role_ink)
-        if ui.mode == "commit" then
+        if ui.mode == "package" then
+            label(p, 133, 527, brief(field(record_at(ui, 11), 0), 88), text_label, role_display)
+        else if ui.mode == "commit" then
             label(p, 133, 527, brief(ui.input, 82) + "▏", text_label, role_display)
         end if
     end if
@@ -379,11 +479,14 @@ pub fn paint(output: i64, ui: Home) -> text
     let info = record_at(ui, 0)
     header(p, ui, info)
     projects(p, ui, info)
-    if showing_checks(ui) then checks_detail(p, ui)
+    if showing_packages(ui) then packages_detail(p, ui)
+    else if showing_checks(ui) then checks_detail(p, ui)
     else detail(p, ui) end if
     rule(p, 34, 966, 941)
     let mut footer = field(info, 5)
-    if footer == " " then
+    if footer == " " and showing_packages(ui) then
+        footer = "Tab   Switch view       ↑ ↓   Project       P   Package       /   Search       R   Refresh       T   Theme       Q   Quit"
+    else if footer == " " then
         let mut target = "Change"
         if showing_checks(ui) then target = "Run history" end if
         footer = "Tab   Switch view       ↑ ↓   Project       ← →   " + target + "       /   Search       R   Refresh       T   Theme       Q   Quit"

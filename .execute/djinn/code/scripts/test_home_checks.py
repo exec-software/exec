@@ -176,7 +176,7 @@ class HomeChecksTests(unittest.TestCase):
         self.assertNotIn("first-link", message + json.dumps(info))
 
     def test_changed_selection_or_version_refuses_build_before_execution(self):
-        workspace = Workspace(DJINN, [], [self.repo], show_checks=True)
+        workspace = Workspace(DJINN, [], [self.repo], panel="checks")
         self.version.write_text("1.0.1\n")
         workspace.command("build")
         self.assertIn("changed", workspace.notice)
@@ -191,7 +191,7 @@ class HomeChecksTests(unittest.TestCase):
 
     def test_modified_recipe_changed_again_before_confirmation(self):
         self.document.write_text(self.document.read_text() + "\n")
-        workspace = Workspace(DJINN, [], [self.repo], show_checks=True)
+        workspace = Workspace(DJINN, [], [self.repo], panel="checks")
         self.document.write_text(self.document.read_text().replace("build task.py", "another.py"))
         workspace.command("build")
         self.assertIn("manifest changed", workspace.notice)
@@ -212,13 +212,13 @@ class HomeChecksTests(unittest.TestCase):
     def test_project_paging_and_panel_switch_preserve_selection(self):
         for i in range(8):
             self.init(self.work / f"unit-{i}")
-        workspace = Workspace(DJINN, [self.work], [], show_checks=True)
+        workspace = Workspace(DJINN, [self.work], [], panel="checks")
         workspace.command("project", "-")
         page = workspace.view().splitlines()
         self.assertEqual(page[0].split("\t")[3:5], ["9", "9"])
         self.assertEqual(page[3].split("\t")[1:3], ["unit-7", "unmanaged"])
         self.assertEqual(page[4:11], ["-"] * 7)
-        workspace.command("panel")
+        workspace.command("panel", "projects")
         self.assertEqual(workspace.current["name"], "unit-7")
         workspace.command("project", "+")
         self.assertEqual(workspace.current["root"], str(self.repo))
@@ -249,7 +249,7 @@ class HomeChecksTests(unittest.TestCase):
         self.assertIn("passed", workspace.notice)
         self.assertIsNone(workspace.current)
         self.assertEqual(self.calls.read_text().splitlines(), [str(self.repo)])
-        workspace.command("panel")
+        workspace.command("panel", "projects")
         self.assertEqual(workspace.current["root"], str(self.repo))
         self.assertNotIn("checks", workspace.current)
         self.assertEqual(workspace.view().splitlines()[0].split("\t")[-1], "projects")
