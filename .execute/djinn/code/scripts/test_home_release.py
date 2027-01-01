@@ -12,7 +12,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 TOOL = HERE.parents[2] / "djinn.an"
 sys.path.append(str(HERE))
-from home_release import prefetch, release
+from home_release import declared_vms, prefetch, release
 
 
 class ReleaseTests(unittest.TestCase):
@@ -156,6 +156,29 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual([i for i, row in enumerate(result) if row["state"] != "matched"], [12])
         self.assertEqual(result[-1]["version"], "v7")
         self.assertEqual(result[13]["version"], "v2")
+
+    def test_profiles_share_one_manifest_batch_and_ignore_malformed_entries(self):
+        rows = self.rows(["first", "second", "third"])
+        for row in rows:
+            doc = Path(row["root"]) / self.doc.name
+            doc.write_text(doc.read_text().removesuffix("end object\n") + """  vm is an object
+    linux is an object
+      arch is "x86_64"
+    end object
+    BadName is an object
+      os is "unsupported"
+    end object
+    bogus is "not a profile"
+  end object
+end object
+""")
+        with patch("home_release.subprocess.run", wraps=subprocess.run) as run:
+            self.assertEqual(declared_vms(TOOL, rows), {r["root"]: ["linux"] for r in rows})
+            ready = prefetch(TOOL, rows)
+            for row in rows:
+                info = release(TOOL, Path(row["root"]), "", prefetched=ready)
+                self.assertEqual(info["state"], "matched")
+            self.assertEqual(run.call_count, 1)
 
     def test_batch_rechecks_canon_identity_and_version_file(self):
         rows = self.rows(["left", "right"])

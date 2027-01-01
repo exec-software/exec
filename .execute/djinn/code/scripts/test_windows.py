@@ -98,6 +98,27 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(r.returncode, code, (r.stdout + r.stderr)[-1200:])
         return r.stdout
 
+    def test_vm_list_reads_profiles_without_a_host_provider(self):
+        (self.root / "djinn.demo.nildata").write_text(f"""nildata 1
+object
+  schema is "djinn.project.v1"
+  name is "demo"
+  version is "v1"
+  vm is an object
+    desktop is an object
+      os is "windows"
+      arch is "x86_64"
+      image is "{'a' * 64}"
+    end object
+  end object
+end object
+""")
+        self.env["DJINN_FISSION"] = str(self.root / "missing")
+        result = json.loads(self.invoke("vm", "list", "--project", self.root))
+        self.assertEqual(result["profiles"]["desktop"]["os"], "windows")
+        if os.name == "nt":
+            self.invoke("vm", "verify", "desktop", "--project", self.root, code=1)
+
     def test_home_checks_read_multiple_release_versions(self):
         second = self.root.parent / "second project"
         second.mkdir()

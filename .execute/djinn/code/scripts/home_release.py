@@ -72,7 +72,18 @@ def _validate(doc, raw):
         count = len(inputs)
     except ValueError:
         count = None
-    return driver, version, path, buildable, name, count
+    # Home reports declarations only. Discard provider settings and tool arguments.
+    vm = data.get("vm")
+    profiles = ()
+    if isinstance(vm, dict):
+        names = sorted(key for key, profile in vm.items() if isinstance(profile, dict)
+                       and re.fullmatch(r"[a-z][a-z0-9-]{0,47}", key))
+        try:
+            audit_arguments(names)
+            profiles = tuple(names)
+        except ValueError:
+            pass  # A withheld profile must not change the project's release status.
+    return driver, version, path, buildable, name, count, profiles
 
 
 @lru_cache(maxsize=32)
@@ -98,8 +109,6 @@ def _batch(tool, tool_stamp, documents):
 def prefetch(tool, rows):
     """Amortize the NILData parser startup across trusted, audited project roots."""
     ready = {}
-    if len(rows) < 2:
-        return ready
     try:
         tool_stamp = _stamp(tool)
     except (OSError, ValueError):
@@ -137,6 +146,19 @@ def prefetch(tool, rows):
     if batch:
         collect(batch)
     return ready
+
+
+def declared_vms(tool, rows):
+    """Use the same bounded parser batch as Checks and Packages, including single roots."""
+    profiles = {}
+    for (_, doc, stamp), fields in prefetch(tool, rows).items():
+        if fields and fields[-1]:
+            try:
+                if _stamp(doc) == stamp:
+                    profiles[str(doc.parent)] = list(fields[-1])
+            except (OSError, ValueError):
+                pass
+    return profiles
 
 
 def _matches(root, driver, version, path):
@@ -183,7 +205,7 @@ def release(tool: Path, root: Path, revision: str, *, capabilities=False, packag
             require(fields is not None, "invalid manifest")
         else:
             fields = _identity(tool, tool_stamp, doc, stamp)
-        driver, version, path, buildable, name, inputs = fields
+        driver, version, path, buildable, name, inputs, _ = fields
         if driver not in _EXTERNAL:
             require(len(manifests) == 1 and "CMakeLists.txt" not in names,
                     "ambiguous native project")

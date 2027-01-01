@@ -6,7 +6,7 @@ from pathlib import Path
 import os
 
 from home_history import history
-from home_projects import map_projects, report
+from home_projects import map_projects, report, vm_label
 from home_release import prefetch, release
 from home_runs import ACTIONS, run
 
@@ -126,6 +126,8 @@ def describe_checks(snapshot):
         root = "".join(c if c.isprintable() else " " for c in row["root"] or row["name"])
         print(f'{results}{identity["version"] or "—":<18}{identity["state"]:<14}'
               f'{tag_label(identity):<13}{root}')
+        if row.get("vmProfiles"):
+            print("  " + vm_label(row))
     if len(snapshot["projects"]) == 1:
         print("\nRECENT RUNS (UTC)    ACTION   RESULT       SCOPE        REVISION   DETAIL")
         for event in snapshot["projects"][0]["checks"]["history"]:

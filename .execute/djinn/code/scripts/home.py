@@ -13,7 +13,7 @@ import tempfile
 from home_checks import checks, describe_checks, event_fields, selected_run, tag_label
 from home_runs import ACTIONS
 from home_packages import packages, selected_package
-from home_projects import attention, diverged, perform, report
+from home_projects import attention, diverged, perform, report, vm_label
 from home_setup import prepare
 
 
@@ -69,6 +69,8 @@ def describe(snapshot):
         revision = row["revision"][:10] or "—"
         print(f'{row["state"]:<12} {row["staged"]:>6}  {row["unstaged"]:>8}  {row["conflicts"]:>9}  '
               f'{ahead:>5}  {behind:>6}  {branch} / {revision}    {printable(row["root"] or row["name"])}')
+        if row.get("vmProfiles"):
+            print("  " + vm_label(row))
 
 
 def package_size(value):
@@ -98,6 +100,8 @@ def describe_packages(snapshot):
         action = "package" if item["canPackage"] else "—"
         print(f'{label:<31} {item["kind"]:<10} {item["state"]:<12} {package_size(item["bytes"]):<12} '
               f'{action:<10} {printable(row["root"] or row["name"])}')
+        if row.get("vmProfiles"):
+            print("  " + vm_label(row))
         if item["reason"]:
             print("  " + item["reason"])
         if len(snapshot["projects"]) == 1:
@@ -315,6 +319,9 @@ class Workspace:
                       (row["operation"] or "—") if row else "—",
                       tracking(row) if row else "—", row["staged"] if row else 0,
                       int(bool(row and diverged(row))))
+        if row and row.get("vmProfiles"):
+            label = vm_label(row)
+            detail += "\t" + (label if len(label) <= 54 else label[:53] + "…")
         lines = [header, totals, detail]
         start = self.index // 8 * 8
         for i in range(start, start + 8):

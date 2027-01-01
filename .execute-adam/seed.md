@@ -23,6 +23,14 @@ Follow `docs/windows.md` for native PowerShell use or a Linux cross-build.
 The Windows executable is generated locally. Keep the Linux CLI intact.
 Treat native Git as read-only and use a separate Linux checkout for WSL.
 
+## Disposable development VMs
+
+Read `docs/vm.md`. Keep named VM profiles in the existing project manifest.
+Import only trusted local media and tools by digest. Keep host paths and
+private material out of the project. Use `djinn vm inspect` before a boot
+and `djinn vm verify` for a disposable check. Require a guest event for
+readiness. Only the user can authorize other environments or deployments.
+
 ## Layout and drivers
 
 The starter ships the command at `.execute/djinn.an` with adjacent providers

@@ -10,6 +10,7 @@ Last updated 2027-01-01.
 
 | Thing | Evidence |
 | --- | --- |
+| [Disposable development VMs](adr/0023-fission-project-vms.md) | Djinn assembled a Linux guest, ran a guest-side source audit and discarded it. Fission also booted a write fixture twice, Anomalous and an Alpine ISO. Home lists declared profiles. |
 | [Rolling build numbers](adr/0022-rolling-build-numbers.md) | New starter manifests begin at `v1`. Setup tests check the shared guides and their generated copies. Automatic numbering remains outside Djinn. |
 | [Local packages in Home](adr/0020-djinn-home-packages.md) | Seven disposable projects exercised local package reports. In the Lambda window, cancelling left outputs absent and confirming produced a five-file source archive. Generic projects, both unit drivers and CMake installs ran through Djinn. |
 | [Home navigation](adr/0019-djinn-home-performance.md) | Projects and Checks share one audited snapshot. On 24 disposable projects, median first access to Checks fell from 3.54 s to 0.20 s. Both full JSON reports matched the earlier release byte for byte. |
@@ -103,11 +104,10 @@ artifact (a source-line scanner, not a compiler link).
    Finish the native Git write gates, Forge validation, owner-only run
    storage, dependency preparation and the NIL Display Windows backend.
    Verify the Windows lane before starting macOS.
-6. **Disposable development VMs** should let a project declare the guest
-   OS, architecture, SDK version and tools. Start from a pinned image with
-   a fresh writable overlay, run Djinn on selected source, return declared
-   outputs and reports, then discard the overlay. Keep credentials and
-   private notebooks out of the image and make network access explicit.
+6. **Development VM follow-up.** [Fission sessions](vm.md) now return
+   lifecycle and readiness events. Define an explicit, bounded handoff
+   for declared guest artifacts and reports. Qualify a prepared Windows
+   build guest separately. Keep host accounts and credentials out of it.
 
 ## Owed to other projects
 

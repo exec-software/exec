@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 DJINN = HERE.parents[2] / "djinn.an"
 sys.path.append(str(HERE))
 from home import Workspace, public_data, report, checks
+from test_projects import manifest
 
 
 class HomeTests(unittest.TestCase):
@@ -52,6 +53,44 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(missing["summary"]["unavailable"], 1)
         self.invoke("--setup", "--project", self.repo, code=2)
         self.invoke("--report", "--once", code=2)
+
+    def test_vm_profiles_are_declarations_without_provider_settings(self):
+        doc = manifest(self.repo, version="v1")
+        original = doc.read_text()
+        baseline = json.loads(self.invoke("--json"))
+        self.assertNotIn("vmProfiles", baseline["summary"])
+        self.assertNotIn("vmProfiles", baseline["projects"][0])
+        doc.write_text(original.removesuffix("end object\n") + """  vm is an object
+    "win-build" is an object
+      os is "windows"
+      image is "private-image-location"
+    end object
+    linux is an object
+      os is "linux"
+      tools is an array
+        item is "private-tool-selection"
+      end array
+    end object
+  end object
+end object
+""")
+        label = "Declared VM profiles (2)    linux, win-build"
+        raw = self.invoke("--json")
+        result = json.loads(raw)
+        self.assertEqual(result["summary"].pop("vmProfiles"), 2)
+        self.assertEqual(result["projects"][0].pop("vmProfiles"), ["linux", "win-build"])
+        self.assertEqual(result, baseline)
+        for panel in ([], ["--checks"], ["--packages"]):
+            text = self.invoke(*panel, "--report")
+            self.assertIn(label, text)
+            self.assertNotIn("private-", text + raw)
+        workspace = Workspace(DJINN, [self.root], [])
+        self.assertEqual(workspace.view().splitlines()[2].split("\t")[15], label)
+        doc.write_text(original)
+        workspace.command("refresh")
+        self.assertEqual(len(workspace.view().splitlines()[2].split("\t")), 15)
+        self.assertEqual(public_data(workspace.snapshot), baseline)
+        self.assertFalse((self.repo / ".execute").exists())
 
     def test_controller_uses_original_file_records_and_full_paths(self):
         special = "part\n2\tfile"

@@ -91,6 +91,13 @@ separately versioned archive. See the [Djinn guide](.execute/djinn/readme.md)
 for live development and [private notes and scanning](docs/secrets.md) for
 the experimental notebook workflow. Use synthetic notes during evaluation.
 
+## Provision a development VM
+
+Declare [offline VM profiles](docs/vm.md) alongside the project build settings.
+Use `./djinn vm list` to see them and `./djinn vm verify linux` to test a
+profile named `linux`. Run `./djinn vm run linux --window` for a disposable
+console. Fission manages the guest on a Linux x86-64 host.
+
 ## Manage projects with Djinn Home
 
 Run `./djinn home --workspace /work --report` to see local changes, conflicts

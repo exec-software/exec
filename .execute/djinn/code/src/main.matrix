@@ -50,6 +50,7 @@ main returns number begin paragraph
     end when
 
     !!! An external kit may operate on a project without its own .execute.
+    when command equals "vm" then give (vm-run with nothing) end when
     when command equals "home" then give (home-run with nothing) end when
     when command equals "__home-data" then give (home-data with nothing) end when
     when command equals "__cmake-data" then give (cmake-data with nothing) end when
