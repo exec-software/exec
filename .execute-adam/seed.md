@@ -161,8 +161,11 @@ architecture*, and an agent that rediscovers them wastes a day:
   a reviewed bundle after upgrading.
 - **The working tree can hide a staged secret.** Check actual Git blobs with
   `audit --staged`. A failed integrity check must never update its baseline.
-- **Use `djinn notes` for IP.** Legacy vault entries expose plaintext names
-  and digests. See `docs/secrets.md` before sealing or recovering a notebook.
+- **Keep private records outside projects.** Read `docs/vault.md`. Agents
+  may list offered actions and request a single approved use. Never ask the
+  user to paste values into chat. Credentials, PII, IP and backups stay
+  outside Git, project recipes and disposable guests. The operator keeps the
+  unlock key separate. See `docs/secrets.md` for legacy notebook recovery.
 - **Matrix identifiers fold case, `-` and `_` together.** `ENIGMA_LOG` and
   `enigma-log` are one name and collide.
 - **Matrix text has no escape sequences at all.** No `\n`, no `\"`. Use the

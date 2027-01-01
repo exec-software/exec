@@ -1,7 +1,11 @@
 # Private notes and secret scanning
 
-Use `djinn notes` for proprietary research in a public project. Keep credentials,
-keys, signing material, personal data and regulated records outside the project.
+Keep PII, IP, tokens, credentials and keys outside the project. Use
+[one-use vault approvals](vault.md) when an agent needs a private operation.
+The backed-up catalogue and its unlock key belong in separate private locations.
+
+The earlier `djinn notes` workflow below remains available for recovery and
+synthetic tests. Keep production IP out of repository-backed notebooks.
 The older `seal` and `vault` commands expose names and plaintext digests in a
 local index. Never publish that index or use it for IP notes.
 The [December 25 review](security-review-2026-12-25.md) records the checks,

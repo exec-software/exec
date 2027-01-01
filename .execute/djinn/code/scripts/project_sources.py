@@ -11,7 +11,8 @@ import subprocess
 
 _MODES = {b"100644": 0o644, b"100755": 0o755}
 _GENERATED = {"build", "dist", "target", "node_modules", "__pycache__", "cmakefiles"}
-_PRIVATE = {"credentials.json", "secrets.nildata", "id_rsa", "id_ed25519", "id_dsa", "id_ecdsa"}
+_PRIVATE = {"records.djn", "credentials.json", "secrets.nildata", "id_rsa", "id_ed25519",
+            "id_dsa", "id_ecdsa"}
 _SUFFIXES = (".key", ".pem", ".p12", ".pfx", ".keystore", ".jks", ".unsealed", ".nycrash",
              ".pyc", ".pyo", ".o", ".obj", ".a", ".so", ".dylib", ".dll", ".exe", ".swp", "~",
              ".zip", ".whl", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".tar.zst", ".7z",

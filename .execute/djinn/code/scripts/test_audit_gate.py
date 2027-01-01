@@ -121,6 +121,16 @@ class AuditGateTests(unittest.TestCase):
             self.assertIn("github-token", output)
         self.assertFalse(self.baseline.exists())
 
+    def test_agent_vault_headers_remain_private_after_renaming(self):
+        for marker in ("DJINNBK1", "DJINNBR1"):
+            path = self.root / "renamed.bin"
+            path.write_bytes(marker.encode() + bytes(32))
+            self.assertIn("vault data", self.audit(path.name, code=1))
+            self.audit("--stdin", data=marker + " fixture", code=1)
+            self.command("git", "add", "--", path)
+            path.write_text("ordinary bytes")
+            self.assertIn("vault data", self.audit("--staged", code=1))
+
     def test_staged_blobs_not_working_copies_or_gitignore(self):
         path = self.root / "a file with\ntwo lines.conf"
         (self.root / ".gitignore").write_text("*.conf\n")
@@ -140,7 +150,7 @@ class AuditGateTests(unittest.TestCase):
 
     def test_commit_policy_for_local_files_and_nonregular_entries(self):
         paths = ["notes.PEM", "id_ecdsa", "id_ed25519_sk", ".netrc", ".git-credentials",
-                 "local.p8", "private.kdbx", "dump.nycrash", "draft.unsealed",
+                 "local.p8", "private.kdbx", "dump.nycrash", "draft.unsealed", "records.djn",
                  ".djinn/vault/index.txt", ".execute/vault/old",
                  ".execute/djinn-runtime/logs/djinn.log",
                  ".execute/djinn-runtime/audits/bootstrap.nildata"]

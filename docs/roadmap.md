@@ -10,6 +10,7 @@ Last updated 2027-01-01.
 
 | Thing | Evidence |
 | --- | --- |
+| [Private operations](adr/0024-private-agent-operations.md) | An operator approved one synthetic record for one dedicated program. Separate requester tests covered approval, refusal, expiry and suppressed output. Renamed private headers were blocked in Git. |
 | [Disposable development VMs](adr/0023-fission-project-vms.md) | Djinn assembled a Linux guest, ran a guest-side source audit and discarded it. Fission also booted a write fixture twice, Anomalous and an Alpine ISO. Home lists declared profiles. |
 | [Rolling build numbers](adr/0022-rolling-build-numbers.md) | New starter manifests begin at `v1`. Setup tests check the shared guides and their generated copies. Automatic numbering remains outside Djinn. |
 | [Local packages in Home](adr/0020-djinn-home-packages.md) | Seven disposable projects exercised local package reports. In the Lambda window, cancelling left outputs absent and confirming produced a five-file source archive. Generic projects, both unit drivers and CMake installs ran through Djinn. |

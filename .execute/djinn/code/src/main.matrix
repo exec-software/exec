@@ -50,6 +50,10 @@ main returns number begin paragraph
     end when
 
     !!! An external kit may operate on a project without its own .execute.
+    !!! Operator-managed vault requests never enter the project log or legacy store.
+    when command equals "vault" and (arg_count with nothing) is greater than 1 then
+        when (arg with index being 1) equals "agent" then give (vault-agent-run with nothing) end when
+    end when
     when command equals "vm" then give (vm-run with nothing) end when
     when command equals "home" then give (home-run with nothing) end when
     when command equals "__home-data" then give (home-data with nothing) end when

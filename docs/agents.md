@@ -99,9 +99,10 @@ implementation was falsified at this scale*, never *the idea is dead forever*.
   even in a test fixture, not even commented out, not even "temporarily".
 - If you find a credential, report its location without copying the value.
   Follow the project's incident procedure for revocation or rotation.
-- IP notes may enter the project only through `djinn notes`. Keep the source,
-  key and decrypted output outside all Git worktrees. The legacy vault and
-  its index are local only. See `docs/secrets.md` for the exact workflow.
+- Keep IP, personal data and credentials outside repositories. Request an
+  operator-approved action via `djinn vault agent use`. Never ask for the
+  underlying record or place it in a prompt, command, environment or guest.
+  See `docs/vault.md` for the approval and `docs/secrets.md` for recovery.
 - Run `djinn audit --staged` before committing. A worktree scan cannot tell
   you what the Git index contains.
 - If you are unsure whether something is a secret, treat it as one.
