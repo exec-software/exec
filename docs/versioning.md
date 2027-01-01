@@ -3,38 +3,50 @@
 Written down once, so it stops being explained. Inherited from the canon
 template, where it was settled as the Execute rolling scheme.
 
-## One whole number per unit
+## Rolling application releases
 
-```
-v1          a qualified release
-v1-rc.1     a release candidate
-v2          the next qualified release
-```
+Every Execute application uses the managed build server for rolling releases.
+This includes Beholdd, Anomalous and Antimatter. The delivery workflow applies
+across languages and package version formats.
 
-The rolling scheme has no minor or patch number. A unit is at `v1`, then at
-`v2`. The number advances **per qualified release** — per release that met its
-gates — and for no other reason.
+1. Identify the reviewed source commit, declared versions and exact dependency
+   pins. Check the declarations against the pinned source. A tag alone cannot
+   establish which dependency the build used.
+2. Follow the application's build server workflow. Run its Djinn checks
+   and required target builds, tests and packaging steps. Record the source
+   commit, target, toolchain, dependency locks, check results and artifact
+   hashes in the release manifest. Verify any artifacts supplied by other
+   builders against the same inputs.
+3. Verify the expected files, digests and any required signatures before
+   promotion. For a `buildd` feed, dry-run the handoff to private incoming
+   storage. Verify the manifest and checksums independently on the server
+   before import. Only the importer writes the managed feed.
+4. Follow the application's rollout and recovery plan. A single-machine
+   canary is optional. Record what was promoted and keep the previous
+   qualified artifacts available for rollback.
 
-## Why rolling releases use whole numbers
+A local package, a green CI run or a Home report alone cannot qualify a
+release. If a required check fails, stop promotion and record the open
+check. Keep server addresses, paths, credentials and signing material in
+private configuration. Djinn does not deploy applications automatically.
 
-Semver encodes a compatibility promise in the number. Across a rolling
-release where every unit is built together and tested against every other, that
-promise is made by the build, not by a human choosing between `1.4.2` and
-`1.5.0`. The minor and patch fields were, in practice, noise: they recorded how
-a change *felt* to whoever bumped them.
+## Rolling numbers and package versions
 
-One number also makes the estate legible. "Antimatter is at v66" is a fact.
-"Antimatter is at 12.4.1-rc.3+build.77" is an archaeology project.
+The public rolling number increases from `v1` to `v2` and so on. A package
+manager may also require a compatibility version such as `0.2.0`.
+Record both when they differ. Keep each package declaration consistent
+with the checks its Djinn driver performs.
 
-## `-rc.N` is a claim about gates
+Use the project's rules for rolling its units. Anomalous uses increasing
+`vN` numbers only and rolls the parent when a unit changes. Update the
+unit declaration, manifest and parent pin together. A pin identifies
+source even before that source is qualified for release.
 
-`v1` is a claim that an artifact is **qualified**. If the gates are not met,
-the unit is at `v1-rc.N` and the open gates are listed in its roadmap, by name,
-with what closes each one.
-
-A release candidate that has been a candidate for a long time is not a
-problem — it is an honest report. A `v1` whose gates were never met is a lie
-the next agent will believe.
+Projects using the starter's candidate scheme can declare `v1-rc.1` while
+gates remain open. List those gates and what closes them in the roadmap.
+Advance to `v1` when the release qualifies. Preserve existing version files
+and tags when adopting the delivery workflow. Coordinate any numbering
+migration separately with consumers.
 
 ## What Djinn checks today
 
@@ -64,6 +76,6 @@ stamping and comparisons with earlier releases remain future work.
 
 ## Relationship to Git
 
-For a rolling unit, cut the tag `v1` once its qualification gates close. A
-candidate can be tagged `v1-rc.1` and superseded. Preserve the previous
-candidate. CI does not create tags.
+Tag the exact qualified commit with its declared release label. If the
+project uses candidate tags, keep them when the release advances.
+Supersede a published tag by issuing a new one. CI does not create tags.

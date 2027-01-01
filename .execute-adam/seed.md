@@ -88,6 +88,10 @@ Share the link and testing instructions. Follow `docs/agents.md` for checks,
 scope and review. Document shared tooling changes in the support project
 and its consumer.
 
+All Execute applications roll releases through the managed build server.
+Follow `docs/versioning.md` and the application's release plan. Local checks,
+packaging and source review do not authorize a deployment.
+
 ## Version control with Djinn
 
 Use `djinn vcs` for Git operations and conflict checks. Keep transport inside

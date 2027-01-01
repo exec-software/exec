@@ -26,9 +26,10 @@ compilation and tests. See [CMake](cmake.md) and [existing projects](projects.md
 
 ## Rolling release
 
-The rolling scheme advances each unit by one whole number for a qualified
-release. Projects that already use semantic versions can keep them with a
-compatible driver. See [versioning](versioning.md).
+All Execute applications use the managed build server for
+[rolling releases](versioning.md#rolling-application-releases).
+Projects can keep package versions required by their ecosystem alongside
+their rolling release numbers. See [versioning](versioning.md).
 
 ## What it refuses to be
 
