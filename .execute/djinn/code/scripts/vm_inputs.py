@@ -9,7 +9,7 @@ import re
 import stat
 import tempfile
 
-from cmake_audit import audit_arguments, audit_file
+from cmake_audit import LOCAL_VAULT_HEADERS, audit_arguments, audit_file
 from cmake_driver import Project, canon, require, run
 from project_sources import source_inputs, source_name, verify_blob
 
@@ -148,6 +148,8 @@ def digest(path, target=None, limit=_MAX_IMAGE):
         sha = hashlib.sha256()
         length = 0
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            if not length and chunk.startswith(LOCAL_VAULT_HEADERS):
+                raise ValueError("local keys and vault files cannot enter a VM")
             length += len(chunk)
             require(length <= before.st_size, "VM input grew while reading")
             sha.update(chunk)

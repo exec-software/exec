@@ -45,7 +45,7 @@ commit them together in Git. Unstaged edits stay out of the snapshot. Forge
 and `vcs --backend forge export DIR` for independent recovery checks.
 
 **Compression offers no confidentiality.** Treat the contents, author
-identity and message as public. Seal private notes before staging them.
+identity and message as public. Keep private records in the [external vault](vault.md).
 See [version control](vcs.md) and [private notes](secrets.md).
 
 ## The project manifest

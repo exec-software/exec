@@ -13,7 +13,7 @@ external kit and keep its own source layout.
 | **Naming** | enforces `exec-<project>-<area>-<subsystem>` |
 | **Version** | every unit carries an Execute version number, and Djinn refuses a build without one |
 | **Documentation** | generates it, and fails the gate when it has rotted |
-| **Secrets** | private IP notebooks and credential scans for builds and Git |
+| **Secrets** | [one-use private operations](vault.md) and credential scans for builds and Git |
 | **Scanning** | check recognizable credentials in source inputs and staged Git content |
 | **The void** | `.execute/djinn-void/` for temporary clones, build output and scratch files |
 | **Audit** | every gate, scan and decision is logged, testable and replayable |
@@ -38,9 +38,8 @@ Record qualification and deployment separately. See [versioning](versioning.md).
   orchestrates; it does not compile.
 - **Not a package manager.** The void clones; Enigma stores; neither resolves
   a dependency graph for a foreign ecosystem.
-- **Private notebooks have a narrow scope.** Proprietary notes may travel as
-  authenticated ciphertext through `djinn notes`. Keep credentials, keys and
-  personal data out of Git. See [the security workflow](secrets.md).
+- **Private data stays outside projects.** Keep IP, credentials, keys and
+  personal data out of Git and guest images. See [the security workflow](secrets.md).
 - **Not Unreal Build Tool, and not a JetBrains project.** Those are the
   comparison for *what a managed project feels like*, in theory and concept.
   We are not reproducing their design.

@@ -42,6 +42,10 @@ public home-run returns number begin paragraph
     give foreground-provider with "home.py"
 end paragraph
 
+public vault-agent-run returns number begin paragraph
+    give foreground-provider with "vault_agent.py"
+end paragraph
+
 public vm-run returns number begin paragraph
     give foreground-provider with "vm.py"
 end paragraph

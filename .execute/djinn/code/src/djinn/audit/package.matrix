@@ -391,6 +391,17 @@ is-binary-artifact receives path as text, source as text returns boolean begin p
     give no
 end paragraph
 
+!!! Check the bytes before binary recognition. Local key and agent vault
+!!! files stay outside the project even when a copy has a different name.
+local-vault-material receives source as text returns boolean begin paragraph
+    repeat for each magic in ["DJINNK01", "DJINNBK1", "DJINNBR1"]
+        when nil.std.text::starts_with with s being source, prefix being magic then
+            give yes
+        end when
+    end repeat
+    give no
+end paragraph
+
 scan-content receives root as text, path as text, source as text, digest as text returns array of finding begin paragraph
     variable findings as array of finding is []
     variable name is nil.std.io::basename with path being path
@@ -424,8 +435,10 @@ scan-content receives root as text, path as text, source as text, digest as text
         append (audit-error with path being path, reason being "unrecognized or damaged warehouse object") to findings
         give findings
     end when
-    when (nil.std.text::starts_with with s being source, prefix being "DJINNK01") or name equals "root-key.txt" or (nil.std.text::starts_with with s being path, prefix being (root plus "/.execute/djinn-runtime/vault/")) then
-        append (audit-error with path being path, reason being "local key or legacy vault data cannot be published") to findings
+    when (local-vault-material with source) or name equals "root-key.txt" or
+         (to_lower with s being name) equals "records.djn" or
+         (nil.std.text::starts_with with s being path, prefix being (root plus "/.execute/djinn-runtime/vault/")) then
+        append (audit-error with path being path, reason being "local key or vault data cannot be published") to findings
         give findings
     end when
     when source equals "" or (is-binary-artifact with path being path, source being source) then
@@ -513,6 +526,7 @@ private-index-path receives path as text returns boolean begin paragraph
         end when
     end repeat
     variable name is to_lower with s being (nil.std.io::basename with path being path)
+    when name equals "records.djn" then give yes end when
     when name equals ".env" or name equals "id_rsa" or name equals "id_ed25519" or name equals "credentials.json" or name equals "secrets.nildata" then
         give yes
     end when
@@ -941,8 +955,8 @@ audit-stdin returns number begin paragraph
             say "djinn audit: input exceeds the scan limit"
             give 1
         end when
-        when (nil.std.text::starts_with with s being line, prefix being "DJINNK01") then
-            say "djinn audit: input contains local key material"
+        when (local-vault-material with line) then
+            say "djinn audit: input contains local key material or vault records"
             give 1
         end when
         !!! read_line_option consumes only the LF. Restore it between records,

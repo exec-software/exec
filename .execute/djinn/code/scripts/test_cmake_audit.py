@@ -99,6 +99,11 @@ class CMakeAuditTests(unittest.TestCase):
             with self.subTest(index=index):
                 self.refused(audit_arguments, args)
 
+    def test_local_vault_files_are_refused_before_binary_detection(self):
+        for magic in (b"DJINNK01", b"DJINNBK1", b"DJINNBR1"):
+            self.refused(audit_file, self.put("copy.dat", magic + bytes(48)))
+        self.refused(audit_file, self.put("records.djn", b""))
+
     def test_expected_source_examples_and_inputs_are_silent(self):
         self.put("CMakeLists.txt", b'set(DB_PASSWORD "$ENV{DB_PASSWORD}")\n')
         self.put("app.cpp", b'const char *password = getenv("PASS");\n')

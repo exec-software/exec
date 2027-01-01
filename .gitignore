@@ -126,6 +126,9 @@ __pycache__/
 __pycache__/
 *.pyc
 
+# Agent records belong exclusively to the private backup folder.
+records.djn
+
 # Only the public notebook object store may travel with the warehouse.
 # The legacy vault contains local key material and a cleartext index.
 /.execute/djinn-runtime/vault/

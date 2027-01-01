@@ -91,6 +91,12 @@ separately versioned archive. See the [Djinn guide](.execute/djinn/readme.md)
 for live development and [private notes and scanning](docs/secrets.md) for
 the experimental notebook workflow. Use synthetic notes during evaluation.
 
+## Request a private operation
+
+Use [the agent vault](docs/vault.md) to keep private records in a separate
+backed-up folder. An operator approves one action at a time. Agents can list
+and request offered actions without receiving the values.
+
 ## Provision a development VM
 
 Declare [offline VM profiles](docs/vm.md) alongside the project build settings.

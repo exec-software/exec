@@ -15,6 +15,7 @@ _BLOCK = 128 * 1024
 _OVERLAP = 4096
 _MAX_TEXT = 64 * 1024 * 1024
 _MAX_DEPTH = 128
+LOCAL_VAULT_HEADERS = (b"DJINNK01", b"DJINNBK1", b"DJINNBR1")
 _BINARY = (
     b"\x7fELF", b"!<arch>\n", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff",
     b"GIF87a", b"GIF89a", b"PK\x03\x04", b"\x1f\x8b\x08", b"\xfd7zXZ\0",
@@ -162,6 +163,8 @@ def _scan(fd: int, path: Path) -> None:
     if not stat.S_ISREG(before.st_mode):
         raise ValueError("CMake audit: expected a regular file")
     head = os.read(fd, 8192)
+    if path.name.lower() == "records.djn" or head.startswith(LOCAL_VAULT_HEADERS):
+        raise ValueError("CMake audit: local key or vault data cannot enter a project")
     if head.startswith(_BINARY) or (head.startswith(b"RIFF") and head[8:12] in (b"WAVE", b"WEBP", b"AVI ")):
         return
     if before.st_size > _MAX_TEXT:

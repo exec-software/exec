@@ -102,6 +102,14 @@ class GuestTests(unittest.TestCase):
         marker.write_text("gitdir: /external/path")
         self.assertFalse(vm_inputs.outside_checkout(self.work))
 
+    def test_renamed_vault_input_cannot_enter_the_cache(self):
+        existing = set(vm_inputs.store().iterdir())
+        for magic in (b"DJINNBK1", b"DJINNBR1"):
+            self.bin.write_bytes(magic + bytes(40))
+            with self.assertRaisesRegex(ValueError, "vault"):
+                vm_inputs.import_file(self.bin)
+            self.assertEqual(set(vm_inputs.store().iterdir()), existing)
+
     def test_invalid_guest_fields_fail_before_assembly(self):
         for change in (dict(image=self.recipe["kernel"]), dict(os="other"), dict(firmware="uefi"),
                        dict(tools={"../outside": self.recipe["kernel"]}), dict(libraries={"x": ""}),
