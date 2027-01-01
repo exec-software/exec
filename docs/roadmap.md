@@ -4,7 +4,7 @@ What is done, what is next, what is deferred. **Kept current as work happens,
 not at the end**, per `docs/agents.md` rule 6. Nothing is recorded as done here
 without the artifact having been run — rule 1.
 
-Last updated 2026-12-28.
+Last updated 2027-01-01.
 
 ## Done
 
@@ -97,6 +97,16 @@ artifact (a source-line scanner, not a compiler link).
    runs from remote results. Keep notebook contents out of workspace scans.
    Shared CMake units need a parent build identity before Home can attribute
    results to them.
+
+5. **Windows parity** follows [ADR 0021](adr/0021-djinn-windows.md).
+   Finish the native Git write gates, Forge validation, owner-only run
+   storage, dependency preparation and the NIL Display Windows backend.
+   Verify the Windows lane before starting macOS.
+6. **Disposable development VMs** should let a project declare the guest
+   OS, architecture, SDK version and tools. Start from a pinned image with
+   a fresh writable overlay, run Djinn on selected source, return declared
+   outputs and reports, then discard the overlay. Keep credentials and
+   private notebooks out of the image and make network access explicit.
 
 ## Owed to other projects
 

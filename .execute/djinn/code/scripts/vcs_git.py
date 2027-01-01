@@ -3,14 +3,16 @@
 
 from contextlib import contextmanager
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
 TRANSPORT = Path(__file__).with_name("vcs-git.sh")
+WINDOWS = os.name == "nt"
 LIMIT = 16 * 1024 * 1024
 OID = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 STATE = {"A": "added", "D": "deleted", "M": "modified", "T": "type-changed",
@@ -26,6 +28,35 @@ def require(ok, reason):
         raise Refused(reason)
 
 
+def _git_installations():
+    """Only machine-wide installation roots. Never search the project or PATH."""
+    import winreg
+    for subkey, value, child in (
+        (r"SOFTWARE\GitForWindows", "InstallPath", ""),
+        (r"SOFTWARE\Microsoft\Windows\CurrentVersion", "ProgramFilesDir", "Git"),
+    ):
+        try:
+            access = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey, 0, access) as key:
+                location, kind = winreg.QueryValueEx(key, value)
+            if kind == winreg.REG_SZ and re.match(r"^[A-Za-z]:[\\/]", location):
+                yield Path(location) / child
+        except OSError:
+            continue
+
+
+def windows_git():
+    """Use the Git for Windows command-line launcher from a local installation."""
+    for directory in _git_installations():
+        tool = directory / "cmd" / "git.exe"
+        try:
+            if tool.is_absolute() and tool.is_file() and tool.resolve(strict=True) == tool:
+                return tool
+        except (OSError, RuntimeError):
+            pass
+    raise Refused("install Git for Windows for all users before using native Git")
+
+
 def git_env():
     # A selected project always uses its own Git metadata. The dedicated
     # pre-commit gate, in contrast, inherits Git's temporary index directly.
@@ -38,6 +69,9 @@ def git_env():
                GIT_ALLOW_PROTOCOL=":".join(x for x in ("https", "ssh", "file")
                                          if x in env.get("GIT_ALLOW_PROTOCOL", "https:ssh:file").split(":")),
                LC_ALL="C")
+    if WINDOWS:
+        env.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0", GIT_ALLOW_PROTOCOL="",
+                   GIT_PAGER="cat")
     return env
 
 
@@ -51,7 +85,7 @@ def run(command, root, env, *, data=b"", timeout=120, ok=(0,), reason="operation
 
 def audited_text(tool, data):
     if data:
-        run([tool, "audit", "--stdin"], "/", git_env(), data=data,
+        run([tool, "audit", "--stdin"], Path(tool).parent if WINDOWS else "/", git_env(), data=data,
             reason="credential or incomplete input scan, text withheld")
 
 
@@ -93,10 +127,13 @@ def checked_url(value, root):
 
 
 def local_path(value, *, all_files=False):
-    path = Path(value)
+    path = PureWindowsPath(value) if WINDOWS else Path(value)
+    if WINDOWS:
+        require(not path.anchor and not any(p.lower() == ".git" or ":" in p for p in path.parts),
+                "expected an explicit repository-relative path")
     require(value and not path.is_absolute() and ".." not in path.parts and ".git" not in path.parts
             and (all_files or path.parts), "expected an explicit repository-relative path")
-    return str(path)
+    return path.as_posix() if WINDOWS else str(path)
 
 
 class Git:
@@ -104,16 +141,22 @@ class Git:
         self.root = directory.resolve(strict=True)
         self.tool = tool
         self.env = git_env()
+        self.transport = ([windows_git(), "--no-replace-objects", "-c", "core.fsmonitor=false"]
+                          if WINDOWS else [TRANSPORT])
         if discover:
             raw = self.output("rev-parse", "--show-toplevel")
             require(raw.endswith(b"\n"), "no Git worktree")
-            self.root = Path(os.fsdecode(raw[:-1]))
-            require((self.root / ".git").exists() and not (self.root / ".git").is_symlink(),
-                    "invalid worktree metadata")
+            path = raw[:-1]
+            self.root = Path(os.fsdecode(path.removesuffix(b"\r") if WINDOWS else path))
+            marker = self.root / ".git"
+            require(marker.exists() and not marker.is_symlink(), "invalid worktree metadata")
+            if WINDOWS:
+                attributes = getattr(marker.lstat(), "st_file_attributes", 0)
+                require(not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT, "invalid worktree metadata")
 
     def command(self, *args, **opts):
         opts.setdefault("reason", f"git {args[0]} failed")
-        return run([TRANSPORT, "-C", self.root, *args], self.root, self.env, **opts)
+        return run([*self.transport, "-C", self.root, *args], self.root, self.env, **opts)
 
     def output(self, *args, **opts):
         return self.command(*args, **opts).stdout
@@ -124,7 +167,9 @@ class Git:
 
     def branch(self):
         name = self.command("symbolic-ref", "--quiet", "--short", "HEAD", ok=(0, 1))
-        return os.fsdecode(name.stdout.rstrip(b"\n")) if not name.returncode else None
+        if name.returncode:
+            return None
+        return os.fsdecode(name.stdout.rstrip(b"\r\n" if WINDOWS else b"\n"))
 
     def identify(self):
         return {"root": str(self.root), "branch": self.branch(), "revision": self.revision(),

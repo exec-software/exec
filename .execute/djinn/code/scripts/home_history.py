@@ -2,7 +2,6 @@
 """Bounded local Home results. Neither commands, paths nor tool output are stored."""
 
 from contextlib import contextmanager
-import fcntl
 import hashlib
 import heapq
 import json
@@ -11,6 +10,9 @@ from pathlib import Path
 import re
 import stat
 import time
+
+if os.name != "nt":
+    import fcntl
 
 
 _LIMIT = 20
@@ -166,6 +168,8 @@ def _store(root, event=None):
 
 def record(root: Path, event: dict) -> bool:
     """Save a completed invocation only. Legacy reads never populate the private file."""
+    if os.name == "nt":
+        return False
     try:
         if not _valid(event):
             return False
@@ -205,6 +209,9 @@ def _legacy(root, runs):
 
 def history(root: Path) -> list[dict]:
     """Newest first. Legacy CI receipts do not attest to any Git revision."""
+    # Do not store private run history without the owner-only file guarantees.
+    if os.name == "nt":
+        return []
     try:
         with _directory(root):
             runs = _store(root)

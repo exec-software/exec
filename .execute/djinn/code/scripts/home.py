@@ -408,6 +408,9 @@ def main(tool):
     parser.add_argument("--lambda", dest="surface", type=Path, metavar="DIR")
     parser.add_argument("--display", type=Path, metavar="DIR")
     args = parser.parse_args()
+    if os.name == "nt":
+        if not (args.report or args.json or args.run == "package"):
+            parser.error("use --report, --json or --run package on Windows. The window requires Linux or WSLg.")
     kit = tool.parents[1]
     if args.setup:
         if args.panel != "projects" or args.project or args.workspace or not (args.surface and args.display):

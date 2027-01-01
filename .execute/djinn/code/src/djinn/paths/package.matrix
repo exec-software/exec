@@ -37,11 +37,21 @@ public directory-exists receives path as text returns boolean begin paragraph
     give nil.std.io::directory_exists with path being path
 end paragraph
 
+!!! Windows returns a native cwd. Match Git's forward slashes and the
+!!! generic paths produced by combine before doing exact root comparisons.
+public project-cwd returns text begin paragraph
+    value current is get-current-directory with nothing
+    when current does not equal "" and (nil.std.io::is_absolute with path being "C:/") then
+        give nil.std.io::absolute with path being current
+    end when
+    give current
+end paragraph
+
 !!! Find the project root: walk up from the cwd until .execute/ exists.
 !!! A tool that cannot find its project cannot inspect it, so this is the
 !!! first thing every command does.
 public find-project-root returns text begin paragraph
-    variable current as text is get-current-directory with nothing
+    variable current as text is project-cwd with nothing
     repeat while current does not equal ""
         variable candidate as text is combine with part1 being current, part2 being EXEC_DIR
         when directory-exists with path being candidate then
@@ -111,6 +121,9 @@ end paragraph
 
 public tool-path receives root as text returns text begin paragraph
     variable base as text is exec-path with root being root
+    when nil.std.io::is_absolute with path being "C:/" then
+        give combine with part1 being base, part2 being "djinn-void/windows/djinn.exe"
+    end when
     give combine with part1 being base, part2 being TOOL_EXE
 end paragraph
 

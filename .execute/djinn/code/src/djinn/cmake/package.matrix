@@ -49,7 +49,7 @@ public home-data returns number begin paragraph
         when count is greater than 32 then give 1 end when
         value path is entry.unwrap with nothing
         variable data as text is ""
-        when (nil.std.text::starts_with with path, "/") and
+        when (nil.std.io::is_absolute with path being path) and
              (canon-name with (nil.std.io::basename with path)) then
             set data to canon-json with path
         end when
@@ -76,7 +76,7 @@ end paragraph
 
 public cmake-selected receives command as text returns boolean begin paragraph
     when command equals "package" or command equals "prepare" then give yes end when
-    variable folder is get-current-directory with nothing
+    variable folder is project-cwd with nothing
     variable selected as boolean is no
     variable index as number is 1
     when command does not equal "run" and command does not equal "clean" and

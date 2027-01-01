@@ -4,10 +4,16 @@
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import stat
 import subprocess
+
+WINDOWS = os.name == "nt"
+if WINDOWS and __name__ == "__main__":
+    # Isolated Python excludes the script's own directory from the import path.
+    import sys
+    sys.path.append(str(Path(__file__).resolve().parent))
 
 BACKEND = Path(__file__).with_name("vcs-git.sh").absolute()
 ENTRY = re.compile(rb"[0-7]{6} (?:[0-9a-f]{40}|[0-9a-f]{64}) ([123])")
@@ -22,6 +28,11 @@ class Incomplete(Exception):
     """Only constant error codes, never backend text, reach the caller."""
 
 
+def _linked(info):
+    attributes = getattr(info, "st_file_attributes", 0)
+    return stat.S_ISLNK(info.st_mode) or (WINDOWS and attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def _directory(path):
     """Keep lexical parents until after checking every component for links."""
     current = Path(path.anchor) if path.is_absolute() else Path.cwd()
@@ -30,19 +41,20 @@ def _directory(path):
             current = current.parent
         else:
             current = current / part
-            if not stat.S_ISDIR(current.lstat().st_mode):
+            info = current.lstat()
+            if not stat.S_ISDIR(info.st_mode) or _linked(info):
                 raise Incomplete("unsafe-or-invalid-directory")
     return current
 
 
 def _mode(path):
     try:
-        mode = path.lstat().st_mode
+        info = path.lstat()
     except FileNotFoundError:
         return None
-    if stat.S_ISLNK(mode):
+    if _linked(info):
         raise Incomplete("symlinked-metadata")
-    return mode
+    return info.st_mode
 
 
 def _checkout(directory):
@@ -83,9 +95,17 @@ def _git(root, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    command = [BACKEND]
+    if WINDOWS:
+        from vcs_git import Refused, windows_git
+        try:
+            command = [windows_git(), "--no-replace-objects"]
+        except Refused:
+            raise Incomplete("git-for-windows-unavailable") from None
+        env.update(GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat")
     try:
         result = subprocess.run(
-            [BACKEND, "-C", root, "-c", "core.fsmonitor=false", *args],
+            [*command, "-C", root, "-c", "core.fsmonitor=false", *args],
             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, check=True, timeout=30,
         )
@@ -139,7 +159,14 @@ def _operation(gitdir):
 
 def _inspect(root):
     gitdir = _metadata(root)
-    if _git(root, "rev-parse", "--show-toplevel") != os.fsencode(root) + b"\n":
+    reported = _git(root, "rev-parse", "--show-toplevel")
+    if WINDOWS:
+        # Git for Windows spells absolute paths with forward slashes.
+        actual = PureWindowsPath(os.fsdecode(reported.rstrip(b"\r\n")))
+        matches = reported.endswith(b"\n") and actual == PureWindowsPath(str(root))
+    else:
+        matches = reported == os.fsencode(root) + b"\n"
+    if not matches:
         raise Incomplete("unexpected-worktree")
     conflicts = _unmerged(_git(root, "ls-files", "--unmerged", "--full-name", "-z", "--"))
     operation = _operation(gitdir)
@@ -150,6 +177,8 @@ def _inspect(root):
 
 
 def _notify(paths, repositories):
+    if WINDOWS:
+        return "unavailable"
     if not paths:
         return "not-needed"
     try:
@@ -199,6 +228,8 @@ def scan(roots: list[Path], children: bool = False, notify: bool = False):
                 try:
                     if not entry.is_dir(follow_symlinks=False):
                         continue
+                    if WINDOWS and _linked(entry.stat(follow_symlinks=False)):
+                        raise Incomplete("unsafe-or-invalid-directory")
                     if _mode(child / ".git") is not None:
                         found = True
                         inspect(child)

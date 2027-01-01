@@ -10,6 +10,13 @@ generate documentation before installing a compiler.
 [Contributor workflow](docs/agents.md) ·
 [Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
 
+## Windows development
+
+Use [the Windows guide](docs/windows.md) to build from a Windows NIL SDK
+with `.\djinn.ps1 build --windows` or cross-build from Linux. Native Git
+operations are read-only. The graphical Home window still requires Linux
+or WSLg.
+
 ## Start a project
 
 The bundled Djinn executable targets x86-64 Linux. For a Git-only start,

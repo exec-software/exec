@@ -41,14 +41,16 @@ sdk-file receives path as text returns boolean begin paragraph
 end paragraph
 
 public nilbuild-in receives sdk-root as text returns text begin paragraph
-    variable driver is combine with part1 being sdk-root, part2 being "nilbuild"
-    variable compiler is combine with part1 being sdk-root, part2 being "nilcompiler"
+    variable suffix as text is ""
+    when nil.std.io::is_absolute with path being "C:/" then set suffix to ".exe" end when
+    variable driver is combine with part1 being sdk-root, part2 being ("nilbuild" plus suffix)
+    variable compiler is combine with part1 being sdk-root, part2 being ("nilcompiler" plus suffix)
     variable prelude is combine with part1 being sdk-root, part2 being "nilstd/prelude.ny"
     when (sdk-file with path being driver) and (sdk-file with path being compiler) and (sdk-file with path being prelude) then
         give driver
     end when
-    set driver to combine with part1 being sdk-root, part2 being "build/bin/nilbuild"
-    set compiler to combine with part1 being sdk-root, part2 being "build/bin/nilcompiler"
+    set driver to combine with part1 being sdk-root, part2 being ("build/bin/nilbuild" plus suffix)
+    set compiler to combine with part1 being sdk-root, part2 being ("build/bin/nilcompiler" plus suffix)
     set prelude to combine with part1 being sdk-root, part2 being "nilstd/src/prelude.ny"
     when (sdk-file with path being driver) and (sdk-file with path being compiler) and (sdk-file with path being prelude) then
         give driver

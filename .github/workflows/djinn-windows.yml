@@ -1,0 +1,62 @@
+name: Djinn Windows
+
+on:
+  pull_request:
+    paths:
+      - .execute/djinn/code/**
+      - djinn
+      - djinn.ps1
+      - .github/workflows/djinn-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          repository: exec-software/exec-nilf
+          ref: d4f03f98def620acd04ec9596956b1cc3a9d8459
+          path: nilf
+          submodules: recursive
+          persist-credentials: false
+      - name: Build the pinned VM tools
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S nilf -B tools -G 'Visual Studio 17 2022' -A x64 -DNIL_ENABLE_LLVM=OFF -DBUILD_TESTING=OFF
+          cmake --build tools --config Release --target nilcompiler nilinterpreter nilbuild niltest --parallel 4
+          $sdk = (Resolve-Path tools/bin/Release).Path
+          Copy-Item nilf/nilstd/src "$sdk/nilstd" -Recurse
+          foreach ($item in 'nilbuild.exe', 'nilcompiler.exe', 'niltest.exe', 'nilinterpreter.exe', 'nilstd/prelude.ny') {
+            if (!(Test-Path -LiteralPath "$sdk/$item" -PathType Leaf)) { throw "SDK missing $item" }
+          }
+          "NIL_SDK=$sdk" >> $env:GITHUB_ENV
+      - name: Build and exercise the Windows entry point
+        working-directory: kit
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\djinn.ps1 build --windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\djinn.ps1 inspect
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $scripts = '.execute/djinn/code/scripts'
+          pwsh -NoProfile -File "$scripts/test_wsl.ps1"
+          foreach ($suite in 'test_windows_files', 'test_windows_git', 'test_windows') {
+            python -I -B "$scripts/$suite.py" -v
+          }
+          .\djinn.ps1 ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code

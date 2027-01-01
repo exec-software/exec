@@ -79,9 +79,10 @@ def _batch(tool, tool_stamp, documents):
     # Cache only the validated identity fields, never manifest bodies or recipes.
     # Both the parser stamp and every (path, stamp) pair are part of the key.
     request = b"".join(bytes(doc) + b"\n" for doc, _ in documents)
-    parsed = subprocess.run([tool, "__home-data"], cwd="/", timeout=10, input=request,
+    cwd = tool.parent if os.name == "nt" else "/"
+    parsed = subprocess.run([tool, "__home-data"], cwd=cwd, timeout=10, input=request,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    lines = parsed.stdout.split(b"\n")
+    lines = parsed.stdout.replace(b"\r\n", b"\n").split(b"\n")
     require(parsed.returncode == 0 and len(lines) == len(documents) + 1 and not lines[-1],
             "incomplete manifest batch")
     fields = []
