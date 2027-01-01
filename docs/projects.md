@@ -16,7 +16,7 @@ nildata 1
 object
   schema is "djinn.project.v1"
   name is "sample-app"
-  version is "v1-rc.1"
+  version is "v1"
   build is an object
     driver is "project"
     packageFiles is an array
@@ -27,8 +27,8 @@ end object
 ```
 
 Use lowercase names with digits and separating hyphens. The filename must
-match the name in the manifest. A release version can be a rolling version
-like `v1-rc.1` or `v1`, or a semantic version like `v0.3.0`. One manifest can
+match the name in the manifest. Start at `v1` and advance one whole number
+per build. See [versioning](versioning.md). One manifest can
 coexist with the starter's original `djinn.execute.nildata` policy.
 
 Run the following with an absolute kit path and the selected checkout.
@@ -92,8 +92,8 @@ endings. File modes come from Git. Untracked files in selected directories
 are omitted. An explicitly untracked file, unresolved merge, symlink, gitlink,
 hidden path or common private, generated, model or archive file fails packaging.
 
-The example produces a directory and `sample-app-v1-rc.1.tar.gz` under
-`$DIR/.execute/djinn-void/packages/`. Both use `sample-app-v1-rc.1/` as the
+The example produces a directory and `sample-app-v1.tar.gz` under
+`$DIR/.execute/djinn-void/packages/`. Both use `sample-app-v1/` as the
 top directory. A failed selection or scan leaves a previous package in place.
 Ignore `/.execute/djinn-void/` in each repository. Limit the selection to
 reviewed sources. Credential checks cannot identify every kind of private
@@ -151,5 +151,5 @@ Python venv support and uses pip in isolated, hash-required, wheel-only mode
 with dependency resolution disabled. With `pythonWheels` it uses only the
 local directory. Omitting that field allows this explicit command to use
 the default package index. The example creates
-`.execute/djinn-void/python/sample-app-v1-rc.1/` and refuses to overwrite
+`.execute/djinn-void/python/sample-app-v1/` and refuses to overwrite
 an existing environment. Use its `bin/python` explicitly to run a script.

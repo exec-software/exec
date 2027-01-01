@@ -15,7 +15,7 @@ nildata 1
 object
   schema is "djinn.project.v1"
   name is "sample-suite"
-  version is "v1.0.0"
+  version is "v6"
   build is an object
     driver is "cmake"
     units is an array
@@ -25,8 +25,8 @@ object
 end object
 ```
 
-Store `1.0.0` in **one** root file named `VERSION`. This keeps CMake's
-version reader working on case-insensitive filesystems. If the starter
+For this sixth parent build, store `v6` in **one** root file named `VERSION`.
+Keep CMake's own numeric project metadata separate. If the starter
 already has a lowercase `version`, rename it through a temporary name and
 update the contents. Use one `LICENSE` or `license` naming Execute Software.
 Keep the starter policy in `djinn.execute.nildata` if present. Use one
@@ -34,7 +34,7 @@ application manifest per directory. Omit `units` for a single project.
 
 ## Describe a source unit
 
-Save this as `framework/calc/djinn.sample-calc.nildata`. Put `v1-rc.1` in
+Save this as `framework/calc/djinn.sample-calc.nildata`. Put `v1` in
 `framework/calc/version` and include the unit's own license. Names use
 lowercase letters, digits and separating hyphens. The child version advances
 independently. A unit needs neither a copy of Djinn nor its own CMake project.
@@ -44,7 +44,7 @@ nildata 1
 object
   schema is "djinn.project.v1"
   name is "sample-calc"
-  version is "v1-rc.1"
+  version is "v1"
   build is an object
     driver is "cmake-unit"
     target is "answer"
@@ -104,13 +104,13 @@ reject links, hidden files and common private or generated files. Ignore
 ## Find the results
 
 The parent uses `cmake --install` under
-`.execute/djinn-void/packages/sample-suite-v1.0.0/`. The default
+`.execute/djinn-void/packages/sample-suite-v6/`. The default
 `CMAKE_INSTALL_BINDIR` is `.` so SDK tools can stay flat. The project's own
 install rules control the final layout. Use relative install destinations.
 
-The unit writes a staged directory and `sample-calc-v1-rc.1.tar.gz` under
+The unit writes a staged directory and `sample-calc-v1.tar.gz` under
 `framework/calc/.execute/djinn-void/packages/`. Each archive member starts
-with `sample-calc-v1-rc.1/`. Entries are sorted and use normalized timestamps,
+with `sample-calc-v1/`. Entries are sorted and use normalized timestamps,
 owners and file modes. Executable files keep their execute permission.
 
 ## Scope of the preflight

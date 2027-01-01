@@ -1,7 +1,23 @@
-# The versioning scheme
+# One number per build
 
-Written down once, so it stops being explained. Inherited from the canon
-template, where it was settled as the Execute rolling scheme.
+Every build advances the project's version by one. Start at `v1` and
+keep counting.
+
+| Build | First | Second | Third | Fourth | Fifth | Sixth |
+| --- | --- | --- | --- | --- | --- | --- |
+| Version | `v1` | `v2` | `v3` | `v4` | `v5` | `v6` |
+
+Use a lowercase `v` followed by a positive whole number, with no leading
+zeros, dots or suffixes. The sequence continues through `v9`, `v10`,
+`v11` and beyond. The same rule applies to a small fix and a major change.
+
+A build keeps its number even if it fails a check or never ships. If
+`v5` fails, the next build is `v6`. Record the outcome separately.
+Promoting an existing artifact keeps its number because no new build ran.
+
+Each independently built unit has its own sequence. When a project builds
+with a new unit pin, advance the project's number too. Check the dependency
+pin against the unit's own declaration and exact source revision.
 
 ## Rolling application releases
 
@@ -30,52 +46,24 @@ release. If a required check fails, stop promotion and record the open
 check. Keep server addresses, paths, credentials and signing material in
 private configuration. Djinn does not deploy applications automatically.
 
-## Rolling numbers and package versions
+## Keeping declarations in sync
 
-The public rolling number increases from `v1` to `v2` and so on. A package
-manager may also require a compatibility version such as `0.2.0`.
-Record both when they differ. Keep each package declaration consistent
-with the checks its Djinn driver performs.
+Use the same number in the project manifest, version file, build record
+and artifact name. For example, the sixth build of `sample-app` declares
+`version is "v6"` in `djinn.sample-app.nildata`, stores `v6` on one line
+in `version`, and produces `sample-app-v6.tar.gz` when packaged as source.
 
-Use the project's rules for rolling its units. Anomalous uses increasing
-`vN` numbers only and rolls the parent when a unit changes. Update the
-unit declaration, manifest and parent pin together. A pin identifies
-source even before that source is qualified for release.
+Managed NIL projects use the lowercase `version` file. [CMake](cmake.md)
+uses exactly one of `version` and `VERSION`. An [existing project](projects.md)
+can specify a file with `build.versionFile`. Keep dependency and toolchain
+versions in their own metadata. Drivers with native package constraints,
+including Cargo, still check their required package metadata.
 
-Projects using the starter's candidate scheme can declare `v1-rc.1` while
-gates remain open. List those gates and what closes them in the roadmap.
-Advance to `v1` when the release qualifies. Preserve existing version files
-and tags when adopting the delivery workflow. Coordinate any numbering
-migration separately with consumers.
+Djinn checks the current declarations. It does not allocate build numbers,
+create tags or promote artifacts. Use
+`./djinn home --workspace /work --checks --report` to compare declarations
+and see which local version tags point to HEAD. `djinn version` reports
+the installed tool's version.
 
-## What Djinn checks today
-
-Each project declares a version in `djinn.<name>.nildata`. The driver
-determines which other declarations must agree. Managed NIL and Rust CI
-require a matching lowercase `version` file with an optional final newline.
-
-| Project | Root file and Djinn canon | Native package metadata |
-| --- | --- | --- |
-| Rolling NIL project | `v1` or `v1-rc.1` | `nil.project.v1` has no version field. Keep SDK and dependency versions separate. |
-| Rust root package | `v0.2.0` for Forge | Cargo resolves `0.2.0` from the root manifest. Djinn checks equality after adding the leading `v`. |
-| [CMake project or unit](cmake.md) | Manifest plus exactly one `version` or `VERSION` | An uppercase `VERSION` may omit the leading `v` for a semantic version. |
-| [Existing project or unit](projects.md) | Manifest alone, or a matching `build.versionFile` | A declared file may omit the leading `v`. |
-
-Rolling release and candidate numbers are positive integers. Each Rust
-workspace member can carry its own package version. This first check requires
-a root package and covers the whole workspace, including members omitted
-from Cargo's default selection.
-
-Managed NIL and Rust CI record the checked name, version and exit code in the
-local runtime audit directory. A failure before validation records an
-unverified project and omits the version. `djinn version` prints the tool
-version. Use `./djinn home --workspace /work --checks --report` to
-compare local declarations and see which exact version tags point at HEAD.
-[Home](home.md) leaves Cargo metadata checks to CI. Automatic artifact
-stamping and comparisons with earlier releases remain future work.
-
-## Relationship to Git
-
-Tag the exact qualified commit with its declared release label. If the
-project uses candidate tags, keep them when the release advances.
-Supersede a published tag by issuing a new one. CI does not create tags.
+When tagging a build, use its exact rolling number and source commit.
+Keep published tags fixed. A later build gets the next number.
