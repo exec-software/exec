@@ -28,8 +28,8 @@ compilation and tests. See [CMake](cmake.md) and [existing projects](projects.md
 
 All Execute applications use the managed build server for
 [rolling releases](versioning.md#rolling-application-releases).
-Projects can keep package versions required by their ecosystem alongside
-their rolling release numbers. See [versioning](versioning.md).
+Every build advances the whole number by one, starting at `v1`.
+Record qualification and deployment separately. See [versioning](versioning.md).
 
 ## What it refuses to be
 

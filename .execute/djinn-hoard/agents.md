@@ -55,7 +55,8 @@ records the staged tree and adds native history to the Git index. Review
 that index before the separate Git commit. Publication and review creation
 are explicit actions.
 
-For an application release, follow the [rolling release workflow](versioning.md#rolling-application-releases)
+Advance the version by one for every build, starting at `v1`. Keep build
+outcomes separate from the number. Follow the [rolling release workflow](versioning.md#rolling-application-releases)
 through the managed build server. Keep source review and release promotion
 separate. A request to commit, push or open a PR grants no deployment
 authority. Use the application's rollout plan to choose staging targets.

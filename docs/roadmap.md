@@ -4,12 +4,13 @@ What is done, what is next, what is deferred. **Kept current as work happens,
 not at the end**, per `docs/agents.md` rule 6. Nothing is recorded as done here
 without the artifact having been run — rule 1.
 
-Last updated 2026-12-28.
+Last updated 2027-01-01.
 
 ## Done
 
 | Thing | Evidence |
 | --- | --- |
+| [Rolling build numbers](adr/0022-rolling-build-numbers.md) | New starter manifests begin at `v1`. Setup tests check the shared guides and their generated copies. Automatic numbering remains outside Djinn. |
 | [Local packages in Home](adr/0020-djinn-home-packages.md) | Seven disposable projects exercised local package reports. In the Lambda window, cancelling left outputs absent and confirming produced a five-file source archive. Generic projects, both unit drivers and CMake installs ran through Djinn. |
 | [Home navigation](adr/0019-djinn-home-performance.md) | Projects and Checks share one audited snapshot. On 24 disposable projects, median first access to Checks fell from 3.54 s to 0.20 s. Both full JSON reports matched the earlier release byte for byte. |
 | [Djinn Home](home.md) | The [Lambda window](adr/0017-djinn-home.md) and CLI share project state and [local run history](adr/0018-djinn-home-checks.md). Disposable projects exercised staged check-in, fast-forward, check, build, CI, index scans, version mismatches and tag comparisons. |

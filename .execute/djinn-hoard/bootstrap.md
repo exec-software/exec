@@ -144,8 +144,8 @@ override, Djinn checks the project runtime, then sibling `exec-nilf` and
 `exec-nil-framework` directories. Within a checkout it first checks the active
 SDK under `.execute/djinn-void/sdk` produced by the framework launcher’s
 `./djinn sdk` command when available. It then checks the package matching `VERSION` under `.execute/djinn-void/packages/`, then a
-source build under `build/bin` or an installed `sdk/`. For example, version
-`1.0.0` produces `nilf-v1.0.0/`. The bundle build also accepts the uninstalled
+source build under `build/bin` or an installed `sdk/`. The SDK package name
+comes from the framework's own metadata. The bundle build also accepts the uninstalled
 compiler in `.execute/djinn-void/cmake/bin` or `build/cmake/bin`.
 
 To install the optional support runtime, put

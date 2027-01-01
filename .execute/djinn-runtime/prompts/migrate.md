@@ -108,8 +108,9 @@ move operation so history survives the rename.
 
 ## Phase 5 — conform
 
-- `VERSION` — one line. A migrated project starts at `v1-rc.1` unless it
-  already carries an Execute version, in which case keep it.
+- Follow `docs/versioning.md`. Start a new rolling sequence at `v1` and
+  increment once per build. Preserve existing build numbers and history.
+  Match the manifest and the version file required by the project's driver.
 - `license`, `notice.md`, `readme.md`, `seed.md` at the root.
 - The Execute copyright in every source file, from
   `standards/profiles/copyright.nildata`.

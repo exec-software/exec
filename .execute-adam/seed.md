@@ -88,7 +88,10 @@ Share the link and testing instructions. Follow `docs/agents.md` for checks,
 scope and review. Document shared tooling changes in the support project
 and its consumer.
 
-All Execute applications roll releases through the managed build server.
+Every build gets the next whole number, starting at `v1`. Use `v2` for the
+second build, even if the first never shipped. Record test and release
+status separately. All Execute applications roll releases through the
+managed build server.
 Follow `docs/versioning.md` and the application's release plan. Local checks,
 packaging and source review do not authorize a deployment.
 

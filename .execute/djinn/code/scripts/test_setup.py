@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -117,7 +118,22 @@ printf 'ref: heads/main\\n' > .exec/refs/HEAD
         self.assertEqual(list(self.root.glob("djinn.*.nildata")), [self.canon])
         expected = STARTER.read_text().replace('name is "execute"', 'name is "sample-app"')
         self.assertEqual(self.canon.read_text(), expected)
+        self.assertIn('  version is "v1"', self.canon.read_text().splitlines())
         self.assertFalse(self.hook.exists())
+
+    def test_rolling_build_numbers_in_starter_and_hoard(self):
+        version = (REPO / "version").read_text().removesuffix("\n")
+        self.assertRegex(version, r"^v[1-9][0-9]*$")
+        self.assertIn(f'  version is "{version}"', STARTER.read_text().splitlines())
+        hoard = REPO / ".execute/djinn-hoard"
+        for guide in ("agents.md", "bootstrap.md", "charter.md", "layout.md", "versioning.md"):
+            with self.subTest(guide=guide):
+                text = (hoard / guide).read_text()
+                self.assertEqual(text, (REPO / "docs" / guide).read_text())
+                for label in re.findall(r'(?<![\w.])v[0-9]+(?:[.][0-9]+)*(?:[-+][a-zA-Z0-9.-]+)?', text):
+                    self.assertRegex(label, r"^v[1-9][0-9]*$")
+        for build in range(1, 7):
+            self.assertIn(f"`v{build}`", (hoard / "versioning.md").read_text())
 
     def test_first_run_renames_only_the_original_starter(self):
         shutil.copy(STARTER, self.starter)

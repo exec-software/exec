@@ -201,7 +201,7 @@ nildata 1
 object
   schema is "djinn.project.v1"
   name is "$1"
-  version is "v1-rc.1"
+  version is "v1"
   tags is an array
     item is "matrix"
     item is "ny"
