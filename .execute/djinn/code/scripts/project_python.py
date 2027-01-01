@@ -129,6 +129,8 @@ def validate_python(project) -> None:
     """Check optional lock and local wheel inputs without preparing anything."""
     if "pythonRequirements" not in project.build and "pythonWheels" not in project.build:
         return
+    if os.name == "nt":
+        raise ValueError("Python dependency recipes currently require Linux or WSL")
     try:
         _inputs(project)
     except (OSError, RuntimeError, UnicodeError):

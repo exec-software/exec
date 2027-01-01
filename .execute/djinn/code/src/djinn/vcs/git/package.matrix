@@ -2,7 +2,9 @@
 !!! The index gate has to run even in the standalone pinned hook.
 book djinn.vcs.git
 
+read everything from nil.std.system
 read nil.std.system.process
+read nil.std.io
 read nil.std.text
 
 !!! Git is queried by object ID, never by a working-tree file name. Neither
@@ -18,7 +20,14 @@ public git-output receives root as text, command as text, option as text, argume
     when argument does not equal "" then
         append argument to args
     end when
-    variable ran is nil.std.system.process::run with "git", args, 30000
+    variable program as text is "git"
+    when nil.std.io::is_absolute with path being "C:/" then
+        value selected is get-environment-variable with name being "DJINN_WINDOWS_GIT"
+        when selected.is-none with nothing then give "" end when
+        set program to selected.unwrap with nothing
+        when not (nil.std.io::is_absolute with path being program) then give "" end when
+    end when
+    variable ran is nil.std.system.process::run with program, args, 30000
     when ran.is-error with nothing then
         give ""
     end when

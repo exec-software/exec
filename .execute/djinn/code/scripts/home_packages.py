@@ -1,6 +1,7 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
 """Inventory expected local package outputs and request one explicit Djinn package."""
 
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import stat
@@ -23,7 +24,12 @@ _DECLARATION_ERRORS = {
 
 def _entry(fd, name, directory):
     try:
-        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if os.name == "nt":
+            from windows_files import child
+            with child(fd, name, folder=directory) as entry:
+                info = os.lstat(entry) if directory else os.fstat(entry)
+        else:
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
     except FileNotFoundError:
         return None
     if directory:
@@ -35,8 +41,26 @@ def _entry(fd, name, directory):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _windows_outputs(root, label, source):
+    from windows_files import child, directory
+    parents = []
+    with directory(root) as parent, ExitStack() as pins:
+        for component in _BASE.parts:
+            try:
+                parent = pins.enter_context(child(parent, component, folder=True))
+            except FileNotFoundError:
+                return tuple(parents), None, None
+            info = os.lstat(parent)
+            parents.append((info.st_dev, info.st_ino))
+        stage = _entry(parent, label, True)
+        archive = _entry(parent, label + ".tar.gz", False) if source else None
+        return tuple(parents), stage, archive
+
+
 def _outputs(root, label, source):
-    """Pin the managed directory chain. Never open archives or descend into stages."""
+    """Pin the managed directory chain. Never read archives or descend into stages."""
+    if os.name == "nt":
+        return _windows_outputs(root, label, source)
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
     fd = os.open(root, flags)
     parents = []
@@ -139,7 +163,11 @@ def selected_package(tool, row):
         return 1, "Project or package output changed. Refresh and review."
     root = Path(row["root"])
     try:
-        code = subprocess.run([tool, "package", "--project", root], cwd=root, env=git_env(),
+        launcher = [tool]
+        if os.name == "nt":
+            import sys
+            launcher = [sys.executable, "-I", "-S", "-B", "-X", "utf8", Path(__file__).with_name("windows.py")]
+        code = subprocess.run([*launcher, "package", "--project", root], cwd=root, env=git_env(),
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL).returncode
     except (OSError, subprocess.SubprocessError):

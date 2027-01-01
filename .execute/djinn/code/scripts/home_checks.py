@@ -3,6 +3,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+import os
 
 from home_history import history
 from home_projects import map_projects, report
@@ -24,7 +25,7 @@ def _scope(row, event, identity):
 
 
 def _actions(row, identity):
-    if row["state"] not in ("clean", "changed"):
+    if os.name == "nt" or row["state"] not in ("clean", "changed"):
         return []
     available = []
     if identity["state"] == "matched" and identity["driver"] != "cmake-unit":
@@ -74,6 +75,8 @@ def checks(tool, snapshot):
                   versionIssues=sum(p["release"]["state"] in ("invalid", "mismatch") for p in data))
     for action in ACTIONS:
         counts[action] = sum(p["latest"][action] == "passed" for p in data)
+    if os.name == "nt":
+        counts["historyAvailable"] = False
     counts.update(findings=0, workingFindings=0, workingAlerts=sum(p["workingAlert"] for p in data))
     for project in data:
         audit = next((e for e in project["history"] if e["action"] == "audit"), None)
@@ -104,6 +107,8 @@ def event_fields(event):
 
 
 def describe_checks(snapshot):
+    if os.name == "nt":
+        print("Windows: version and tag inventory only. Local run history is unavailable.")
     totals = snapshot["summary"]["checks"]
     print("Djinn Home     Checks and releases")
     print("Projects       {total} total    {failed} with failed or incomplete runs    "

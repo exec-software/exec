@@ -44,6 +44,15 @@ def require(condition, message):
 
 
 def run(args, root, *, capture=False):
+    if os.name == "nt" and args[0] == "git":
+        from vcs_git import Refused, windows_git
+        try:
+            args = [windows_git(), "--no-replace-objects", *args[1:]]
+        except Refused as error:
+            raise ValueError(str(error)) from None
+    elif os.name == "nt" and args[0] in ("cmake", "ctest"):
+        from windows import executable
+        args = [executable(args[0], root), *args[1:]]
     result = subprocess.run(args, cwd=root, stdin=subprocess.DEVNULL, check=True,
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout
@@ -54,6 +63,11 @@ def relative(text):
             "\\" not in text and not any(ord(ch) < 32 for ch in text) and
             not any(part in ("", ".", "..", ".git", ".execute", ".exec")
                     for part in text.split("/")), "expected an in-project relative path")
+    if os.name == "nt":
+        from windows_files import component
+        for part in text.split("/"):
+            component(part)
+            require(part.lower() not in (".git", ".execute", ".exec"), "reserved project path")
     return Path(text)
 
 
@@ -67,7 +81,10 @@ def managed(root, *names):
     for name in (".execute", "djinn-void", *names):
         root /= name
         root.mkdir(mode=0o700, exist_ok=True)
-        require(stat.S_ISDIR(root.lstat().st_mode), "unsafe managed output directory")
+        info = root.lstat()
+        require(stat.S_ISDIR(info.st_mode) and not (getattr(info, "st_file_attributes", 0)
+                                                   & stat.FILE_ATTRIBUTE_REPARSE_POINT),
+                "unsafe managed output directory")
     return root
 
 

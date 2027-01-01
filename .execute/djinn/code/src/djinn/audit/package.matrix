@@ -974,7 +974,7 @@ public audit-run returns number begin paragraph
     variable root is (find-project-root with nothing)
     !!! A standalone Git checkout needs no project manifest to gate its index.
     when (arg_count with nothing) equals 2 and (arg with index being 1) equals "--staged" then
-        value here is get-current-directory with nothing
+        value here is project-cwd with nothing
         when (exists with path being (here plus "/.git")) or (nil.std.io::directory_exists with path being (here plus "/.git")) then
             set root to here
         end when

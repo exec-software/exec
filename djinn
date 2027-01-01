@@ -9,6 +9,11 @@ if [ ! -f "$tool" ] || [ ! -x "$tool" ] || [ -L "$tool" ]; then
     exit 1
 fi
 
+# Cross-build the same VM project in isolated output. Ordinary builds stay native.
+if [ "${1-}" = build ] && [ "${2-}" = --windows ]; then
+    exec python3 -I -S -B "$kit/.execute/djinn/code/scripts/windows.py" "$@"
+fi
+
 # Home history is optional. Older and minimal kits still run the bundle directly.
 case ${1-} in
     ci|check|build)

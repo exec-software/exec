@@ -205,6 +205,11 @@ def _open(parent, name, *, directory=False):
 
 @contextmanager
 def _directory(path):
+    if os.name == "nt":
+        from windows_files import directory
+        with directory(path) as parent:
+            yield parent
+        return
     if os.open not in os.supports_dir_fd or os.scandir not in os.supports_fd:
         raise ValueError("CMake audit: platform lacks safe directory traversal")
     fd = _open(None, path.anchor or ".", directory=True)
@@ -220,6 +225,11 @@ def _directory(path):
 
 
 def _file(parent, name, relative):
+    if os.name == "nt":
+        from windows_files import child
+        with child(parent, name) as fd:
+            _scan(fd, relative)
+        return
     info = os.stat(name, dir_fd=parent, follow_symlinks=False)
     if not stat.S_ISREG(info.st_mode):
         raise ValueError("CMake audit: unsupported file or link")
@@ -268,12 +278,42 @@ def _generated(relative):
                 and relative.name in ("audits", "logs", "nil-sdk")))
 
 
+@contextmanager
+def _subdirectory(parent, name):
+    if os.name == "nt":
+        from windows_files import child
+        with child(parent, name, folder=True) as path:
+            yield path
+        return
+    fd = _open(parent, name, directory=True)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _configured_build(parent):
+    try:
+        if os.name == "nt":
+            from windows_files import child
+            with child(parent, "CMakeCache.txt"):
+                return True
+        return stat.S_ISREG(os.stat("CMakeCache.txt", dir_fd=parent, follow_symlinks=False).st_mode)
+    except FileNotFoundError:
+        return False
+
+
 def _walk(root_fd, fd, folder):
     if len(folder.parts) > _MAX_DEPTH:
         raise ValueError("CMake audit: source tree too deep")
     with os.scandir(fd) as entries:
         for entry in entries:
             name = entry.name
+            if os.name == "nt":
+                # Also refuse junctions or links in otherwise excluded locations.
+                attrs = entry.stat(follow_symlinks=False).st_file_attributes
+                if attrs & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DEVICE):
+                    raise ValueError("CMake audit: unsupported Windows source entry")
             if name == ".git":
                 if not (entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False)):
                     raise ValueError("CMake audit: invalid repository metadata entry")
@@ -284,19 +324,10 @@ def _walk(root_fd, fd, folder):
             elif entry.is_dir(follow_symlinks=False):
                 if _generated(relative):
                     continue
-                child = _open(fd, name, directory=True)
-                try:
-                    if relative.parts == ("build",):
-                        try:
-                            cache = os.stat("CMakeCache.txt", dir_fd=child, follow_symlinks=False)
-                        except FileNotFoundError:
-                            pass
-                        else:
-                            if stat.S_ISREG(cache.st_mode):
-                                continue
+                with _subdirectory(fd, name) as child:
+                    if relative.parts == ("build",) and _configured_build(child):
+                        continue
                     _walk(root_fd, child, relative)
-                finally:
-                    os.close(child)
             else:
                 _file(fd, name, relative)
 

@@ -34,8 +34,15 @@ def _git(root, *args):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="",
                GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+    transport = ["git"]
+    if os.name == "nt":
+        from vcs_git import Refused, windows_git
+        try:
+            transport = [windows_git(), "--no-replace-objects"]
+        except Refused:
+            raise ValueError("source packaging requires Git for Windows") from None
     result = subprocess.run(
-        ["git", "-c", "core.fsmonitor=false", "--literal-pathspecs", *args, "--", "."],
+        [*transport, "-c", "core.fsmonitor=false", "--literal-pathspecs", *args, "--", "."],
         cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     if result.returncode:
@@ -102,6 +109,10 @@ def _index(root, identity, requested):
 
 
 def _digest_source(path, oid_length):
+    if os.name == "nt":
+        from windows_files import regular_file
+        with regular_file(path) as fd:
+            return _digest_fd(fd, oid_length)
     # Pin each parent without following links. Reject special files before
     # opening, then check that the opened descriptor still names that file.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -117,9 +128,16 @@ def _digest_source(path, oid_length):
         fd = os.open(path.name, flags, dir_fd=parent)
     finally:
         os.close(parent)
-    with os.fdopen(fd, "rb") as stream:
+    try:
+        return _digest_fd(fd, oid_length, info)
+    finally:
+        os.close(fd)
+
+
+def _digest_fd(fd, oid_length, info=None):
+    with os.fdopen(fd, "rb", closefd=False) as stream:
         before = os.fstat(fd)
-        if not stat.S_ISREG(before.st_mode) or not os.path.samestat(info, before):
+        if not stat.S_ISREG(before.st_mode) or (info is not None and not os.path.samestat(info, before)):
             raise ValueError("source package input changed while opening")
         digest = _blob_hash(oid_length, before.st_size)
         remaining = before.st_size

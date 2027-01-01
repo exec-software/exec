@@ -17,6 +17,12 @@ Djinn gives maintainers and agents a common way to select projects, check
 versions, run builds and tests, and protect the Git index. A project can
 start from the kit or use a trusted kit from a separate checkout.
 
+## Windows development
+
+Follow `docs/windows.md` for native PowerShell use or a Linux cross-build.
+The Windows executable is generated locally. Keep the Linux CLI intact.
+Treat native Git as read-only and use a separate Linux checkout for WSL.
+
 ## Layout and drivers
 
 The starter ships the command at `.execute/djinn.an` with adjacent providers

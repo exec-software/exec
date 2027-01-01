@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from vcs_git import Git, Refused, audited_text, checked_url, require
+from vcs_git import Git, Refused, WINDOWS, audited_text, checked_url, require
 from vcs_conflicts import scan
 
 
@@ -23,8 +23,10 @@ def parser():
     common.add_argument("--backend", choices=("git", "forge"))
     common.add_argument("--json", action="store_true", help="JSON is the default")
     # Share the switches on both sides of the verb without eating file operands.
-    main = Parser(prog="djinn vcs", parents=[common], allow_abbrev=False,
-                  description="Git by default. Use --backend forge for native snapshots of the audited Git index.",
+    description = ("Native Windows supports Git identify, status, history, diff, branch list and "
+                   "conflicts without notifications. Use WSL for write operations." if WINDOWS else
+                   "Git by default. Use --backend forge for native snapshots of the audited Git index.")
+    main = Parser(prog="djinn vcs", parents=[common], allow_abbrev=False, description=description,
                   epilog="Results are JSON. conflicts exits 2 for unresolved paths, 1 for incomplete scans.")
     verbs = main.add_subparsers(dest="action", required=True, metavar="verb")
 
@@ -92,6 +94,12 @@ def parser():
 def dispatch(args, tool):
     root = getattr(args, "project", Path.cwd()).absolute()
     action = args.action
+    if WINDOWS:
+        require(args.backend == "git", "native Windows supports only the Git backend")
+        require(action in ("identify", "status", "history", "diff", "conflicts")
+                or (action == "branch" and args.op == "list"),
+                "native Windows Git is read-only. Use WSL for write operations")
+        require(not getattr(args, "notify", False), "native Windows notifications are unavailable")
     if action == "history":
         require(1 <= args.limit <= 1000, "history limit must be from 1 to 1000")
     if args.backend == "forge":

@@ -27,6 +27,8 @@ def _validate_command(argv):
     audit_arguments(argv)
     if any(arg.lower().split("=", 1)[0] in ("--token", "--secret") for arg in argv[1:]):
         raise ValueError("recipe credentials must stay out of command arguments")
+    if os.name == "nt" and Path(argv[0]).suffix.lower() in (".bat", ".cmd"):
+        raise ValueError("Windows recipes must use direct executables")
     program = Path(argv[0]).name.lower().removesuffix(".exe")
     if (not program or program in _SHELLS or any(ch in argv[0] for ch in "$\r\n`;&|<>")
             or ("/" not in argv[0] and any(ch.isspace() for ch in argv[0]))):
@@ -115,6 +117,9 @@ def run_recipe(project, action):
             if field not in project.build:
                 raise ValueError(f"no build.{field} recipe declared")
             argv = project.build[field]
+        if os.name == "nt":
+            from windows import executable
+            argv = [executable(argv[0], root), *argv[1:]]
         subprocess.run(argv, cwd=root, env=env, stdin=subprocess.DEVNULL, check=True)
     except OSError:
         raise ValueError("cannot start recipe, check the executable and managed directories") from None
