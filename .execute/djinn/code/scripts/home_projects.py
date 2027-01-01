@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 
+from home_release import declared_vms
 from vcs_conflicts import scan
 from vcs_git import Git, Refused, audited_text
 
@@ -105,6 +106,11 @@ def map_projects(fn, rows):
         return list(pool.map(fn, rows))
 
 
+def vm_label(row):
+    names = row["vmProfiles"]
+    return f"Declared VM profiles ({len(names)})    " + ", ".join(names)
+
+
 def report(tool, workspaces, projects):
     """Scan immediate workspace children and explicit local checkouts, once each."""
     records = {}
@@ -127,7 +133,12 @@ def report(tool, workspaces, projects):
     summary["attention"] = sum(map(attention, rows))
     summary["behind"] = sum(bool(row["behind"]) for row in rows)
     summary["ahead"] = sum(bool(row["ahead"]) for row in rows)
+    profiles = declared_vms(tool, rows)
+    if profiles:
+        summary["vmProfiles"] = sum(map(len, profiles.values()))
     for row in rows:
+        if row["root"] in profiles:
+            row["vmProfiles"] = profiles[row["root"]]
         summary[row["state"]] += 1
         for count in _COUNTS:
             summary[count] += row[count]

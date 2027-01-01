@@ -242,7 +242,12 @@ fn detail(p: Page, ui: Home)
     if field(d, 11) != "—" then state = field(d, 11) + "  " + status end if
     label(p, 840, 390, state, text_label, role_ink)
     label(p, 554, 423, field(d, 12), text_ambient, role_ink)
-    rule(p, 554, 966, 455)
+    if field(d, 15) != "" then
+        label(p, 554, 447, field(d, 15), text_ambient, role_ink)
+        rule(p, 554, 966, 468)
+    else
+        rule(p, 554, 966, 455)
+    end if
     label(p, 554, 487, "CHANGES    " + field(d, 8) + "  /  " + field(d, 9) + "       STAGED    " + field(d, 13), text_ambient, role_ink)
     if field(d, 9) == "0" then
         let mut hint = "No local changes."

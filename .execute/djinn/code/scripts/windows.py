@@ -160,7 +160,9 @@ def main(argv):
             os.environ["DJINN_WINDOWS_GIT"] = str(windows_git())
         except Refused as error:
             raise ValueError(str(error)) from None
-    if verb in ("home", "vcs"):
+    if verb == "vm" and argv[1:2] not in (["list"], ["-h"], ["--help"]):
+        raise ValueError("Fission needs a Linux x86-64 host. Use --wsl with Linux paths.")
+    if verb in ("home", "vcs", "vm"):
         # Resolve scripts beside this launcher even under --project DIR.
         provider = HERE / (verb + ".py")
         if not regular(provider):

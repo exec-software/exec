@@ -43,6 +43,10 @@ directly. It does not download software or install hooks.
 .\djinn.ps1 home --workspace C:\Work --packages --report
 ```
 
+List declared [VM profiles](vm.md) with `.\djinn.ps1 vm list --project C:\Work\Client`.
+Fission hosts run on Linux x86-64. For a suitable Linux environment, use
+the explicit WSL route below with Linux paths and a Linux Fission install.
+
 Use direct executable recipes and slash-separated, project-relative manifest
 entries. Windows refuses batch scripts, shell recipes, alternate streams,
 reserved names, junctions and other reparse points in source scans. Use

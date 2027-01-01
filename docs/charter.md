@@ -8,6 +8,7 @@ external kit and keep its own source layout.
 
 | Concern | What Djinn does |
 | --- | --- |
+| **Fission** | run disposable offline development machines from [project VM profiles](vm.md) |
 | **Build** | select the declared driver and run its compiler, test runner or recipe |
 | **Naming** | enforces `exec-<project>-<area>-<subsystem>` |
 | **Version** | every unit carries an Execute version number, and Djinn refuses a build without one |

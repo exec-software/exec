@@ -14,6 +14,7 @@ public cli-help returns number begin paragraph
     say ""
     say "commands:"
     say "  home                   open Djinn Home or print a workspace report (--report, --json)"
+    say "  vm                     provision an offline development guest with Fission (vm --help)"
     say "  paths                  show the managed layout and where each area lives"
     say "  inspect                check the project identity, layout and declared units"
     say "  format                 apply the hoard standards to the project's files"

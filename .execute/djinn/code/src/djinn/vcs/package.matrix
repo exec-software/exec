@@ -28,14 +28,22 @@ provider-args receives script as text returns array of text begin paragraph
     give args
 end paragraph
 
-public home-run returns number begin paragraph
-    value args is provider-args with "home.py"
+foreground-provider receives script as text returns number begin paragraph
+    value args is provider-args with script
     value ran is nil.std.system.process::run_foreground with "python3", args
     when ran.is-error with nothing then
-        say "djinn home: cannot start the local provider"
+        say ("djinn: cannot start the local provider " plus script)
         give 1
     end when
     give ran.unwrap with nothing
+end paragraph
+
+public home-run returns number begin paragraph
+    give foreground-provider with "home.py"
+end paragraph
+
+public vm-run returns number begin paragraph
+    give foreground-provider with "vm.py"
 end paragraph
 
 public vcs-run returns number begin paragraph

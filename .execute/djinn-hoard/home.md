@@ -3,6 +3,13 @@
 Use one trusted starter checkout to follow several local Git projects.
 A project can keep its own layout and build tools. It needs no copy of Djinn.
 
+Home shows the names of [declared VM profiles](vm.md) in project details
+and reports. JSON includes an optional `vmProfiles` array on the project and
+the total number in the summary. Listing does not boot machines or validate
+local image availability. Use `./djinn vm inspect NAME --project DIR` to
+check the profile and local media. Rebuild an older desktop with
+`./djinn build --home` to display the new detail.
+
 ## Read a report
 
 ```sh
