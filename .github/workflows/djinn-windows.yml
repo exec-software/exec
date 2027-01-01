@@ -35,7 +35,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          cmake -S nilf -B tools -G 'Visual Studio 17 2022' -A x64 -DNIL_ENABLE_LLVM=OFF -DBUILD_TESTING=OFF
+          cmake -S nilf -B tools -A x64 -DNIL_ENABLE_LLVM=OFF -DBUILD_TESTING=OFF
           cmake --build tools --config Release --target nilcompiler nilinterpreter nilbuild niltest --parallel 4
           $sdk = (Resolve-Path tools/bin/Release).Path
           Copy-Item nilf/nilstd/src "$sdk/nilstd" -Recurse
