@@ -29,6 +29,11 @@ commit hook and Forge verification paths have Windows coverage. The
 operator can explicitly select a Linux checkout through WSL. The native
 launcher never switches operating systems after a failure.
 
+The Windows workflow builds a pinned framework including the VM fixes
+in [NIL-0308](https://github.com/exec-software/exec-nilf/blob/fa4df868964da8c9b663ece8270298d2912bc257/docs/design/NIL-0308-windows-vm-tools.md). Split bootstrap, provider tests and CI into bounded steps.
+The CI step starts without a cached application binary so that a verbose
+compiler invocation tests the VM's handling of both output streams.
+
 ## Tradeoffs
 
 The starter needs a compatible SDK for a fresh Windows build. The wrapper

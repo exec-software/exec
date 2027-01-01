@@ -9,7 +9,10 @@ Keep Linux and Windows checkouts separate.
 
 For a source build, set `NIL_SDK` to a flat Windows x64 SDK containing
 `nilbuild.exe`, `nilcompiler.exe`, `nilinterpreter.exe`, `niltest.exe` and
-`nilstd/prelude.ny`. Use compatible tools from the same framework revision.
+`nilstd/prelude.ny`. Use a matching SDK built from the [Windows workflow's pinned framework](../.github/workflows/djinn-windows.yml).
+The interpreter must include the Windows process fix in NIL-0307. An older
+VM can hang when a compiler writes a long diagnostic log. Rebuild embedded
+bundles after replacing the interpreter.
 
 ```powershell
 $env:NIL_SDK = 'C:\Tools\nil-sdk'

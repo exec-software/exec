@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
           repository: exec-software/exec-nilf
-          ref: d4f03f98def620acd04ec9596956b1cc3a9d8459
+          ref: fa4df868964da8c9b663ece8270298d2912bc257
           path: nilf
           submodules: recursive
           persist-credentials: false
@@ -43,7 +43,8 @@ jobs:
             if (!(Test-Path -LiteralPath "$sdk/$item" -PathType Leaf)) { throw "SDK missing $item" }
           }
           "NIL_SDK=$sdk" >> $env:GITHUB_ENV
-      - name: Build and exercise the Windows entry point
+      - name: Build and inspect the Windows entry point
+        timeout-minutes: 5
         working-directory: kit
         run: |
           $ErrorActionPreference = 'Stop'
@@ -52,11 +53,38 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\djinn.ps1 inspect
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test Windows files, Git, projects and Home
+        working-directory: kit
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $scripts = '.execute/djinn/code/scripts'
           pwsh -NoProfile -File "$scripts/test_wsl.ps1"
           foreach ($suite in 'test_windows_files', 'test_windows_git', 'test_windows') {
             python -I -B "$scripts/$suite.py" -v
           }
+      - name: Run Djinn CI with a fresh build directory
+        working-directory: kit
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (Test-Path -LiteralPath '.execute/djinn/code/build/djinn.exe') {
+            throw 'Expected a clean NIL build to exercise the compiler output streams.'
+          }
           .\djinn.ps1 ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git diff --exit-code
+          if (!(Test-Path -LiteralPath '.execute/djinn/code/build/djinn.exe' -PathType Leaf)) {
+            throw 'Missing the Windows output of Djinn CI.'
+          }
+          git diff --exit-code HEAD
+      - name: Check NIL process output and deadlines
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sdk = $env:NIL_SDK
+          $source = (Resolve-Path nilf/nilcompiler/tests/vm_capture.ny).Path
+          & "$sdk/nilcompiler.exe" -q --bundle --interpreter "$sdk/nilinterpreter.exe" --sdk-path "$sdk" $source -o "$PWD/vm-capture.exe"
+          & .\vm-capture.exe
