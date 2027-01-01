@@ -8,6 +8,7 @@ generate documentation before installing a compiler.
 [Project layout](docs/layout.md) · [Naming](docs/naming.md) ·
 [Language standards](.execute/djinn-hoard/standards/readme.md) ·
 [Contributor workflow](docs/agents.md) ·
+[Rolling releases](docs/versioning.md#rolling-application-releases) ·
 [Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
 
 ## Windows development
