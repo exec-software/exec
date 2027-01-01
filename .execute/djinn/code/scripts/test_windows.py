@@ -86,17 +86,29 @@ class LauncherTests(unittest.TestCase):
             self.git = shutil.which("git")
             self.cli = [kit / "djinn"]
 
-    def commit(self):
+    def commit(self, root=None):
         for args in (["init", "--template=", "-q", "--initial-branch=main"],
                      ["add", "--", "."], ["commit", "-qm", "Fixture"]):
             subprocess.run([self.git, "-c", "user.name=Local", "-c", "user.email=fixture@example.invalid",
-                            "-c", "core.autocrlf=false", *args], check=True, cwd=self.root, env=self.env)
+                            "-c", "core.autocrlf=false", *args], check=True, cwd=root or self.root, env=self.env)
 
     def invoke(self, *args, code=0):
         r = subprocess.run([*self.cli, *args], cwd=self.root.parent, env=self.env, timeout=120,
                            stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, code, (r.stdout + r.stderr)[-1200:])
         return r.stdout
+
+    def test_home_checks_read_multiple_release_versions(self):
+        second = self.root.parent / "second project"
+        second.mkdir()
+        manifest(self.root)
+        manifest(second, name="other-app", version="v2-rc.3")
+        self.commit()
+        self.commit(second)
+        report = json.loads(self.invoke("home", "--workspace", self.root.parent, "--checks", "--json"))
+        self.assertEqual(report["summary"]["checks"]["total"], 2)
+        versions = {Path(row["root"]): row["checks"]["release"]["version"] for row in report["projects"]}
+        self.assertEqual(versions, {self.root: "v1-rc.1", second: "v2-rc.3"})
 
     def test_native_reports_recipes_and_reproducible_source_package(self):
         (self.root / "src").mkdir()
